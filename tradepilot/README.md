@@ -37,6 +37,21 @@ day's close. `--bars` is a full session's bar count (75 for NSE 5-minute data; Y
 Worker: `cd apps/worker` then `npx wrangler dev`. D1 (later phases):
 `npx wrangler d1 create tradepilot` then `npx wrangler d1 migrations apply tradepilot --local`.
 
+## Getting 24 months of data from Angel One
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\angel-fetch.ps1 -Symbols RELIANCE,HDFCBANK,ICICIBANK -Months 26
+```
+
+- The first run asks for your SmartAPI **API key** (hidden) and **client code**. It saves them in `.angel.local`,
+  encrypted for your Windows account (DPAPI) and never committed. Use `-Reset` to replace them.
+- Every run asks for your **PIN** and the current **6-digit TOTP**. These are passed only to that download and
+  are never saved or printed.
+- The fetcher downloads candles in windows of 90 days or less, retries rate limits, logs out when done, and
+  writes `data/<SYMBOL>_5m.csv` with a coverage summary. It is read-only: there is no order call.
+- `NIFTY` works too (token from the instrument master), but index candles have no volume, so the volume
+  trigger reports `DATA_MISSING_VOLUME`.
+
 ## How the backtest avoids bias
 
 - Indicators at bar *i* use bars up to *i* only (tested by appending future bars).
@@ -50,8 +65,8 @@ Worker: `cd apps/worker` then `npx wrangler dev`. D1 (later phases):
 
 - **Mode A is not backtested.** That needs historical option premiums, NIFTY futures volume, OI and IV. The
   CLI says so and exits; nothing is synthesised.
-- **The Angel One loader parses responses only.** Fetching needs SmartAPI credentials and TOTP, which belong with
-  the Phase 2 adapter. Until then, use CSV exports.
+- **Expired NIFTY option contracts usually cannot be downloaded from SmartAPI**, so Mode A still has no premium
+  history.
 - **The 24-month gate needs 24 months of 5-minute data.** Free Yahoo 5-minute data covers about 60 days.
 - Pillars 3 (order flow), 4 (option chain) and 5 (event blackout) score 0 and are flagged as unavailable.
 - Fee rates are config as of 2026-11-21. Check them after each budget or circular.
