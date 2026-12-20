@@ -1,0 +1,25 @@
+{
+  "name": "tradepilot",
+  "private": true,
+  "version": "2.1.0-phase1",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p packages/core && tsc -p apps/worker",
+    "backtest": "tsx packages/core/src/cli/backtest.ts"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "@types/node": "^22.20.8",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0"
+  },
+  "dependencies": {
+    "zod": "^3.25.0"
+  }
+}

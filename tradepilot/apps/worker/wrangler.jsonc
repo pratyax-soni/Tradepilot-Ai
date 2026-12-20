@@ -1,0 +1,9 @@
+// TradePilot V2.1 backend (Phase 1). Local: npx wrangler dev. D1/R2/Queues/Durable Objects arrive in Phase 2.
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "tradepilot-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "vars": { "EXECUTION_MODE": "PAPER_ONLY" }
+}
