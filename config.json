@@ -1,0 +1,32 @@
+{
+  "as_of": "2026-11-21",
+  "note": "Check lot sizes and charges against NSE and your broker's current pages. Rates are percentages.",
+  "starting_capital": 40000,
+  "withdrawal": { "protected_capital": 40000, "profit_share_pct": 50.0 },
+  "lot_sizes": { "NIFTY": 65, "BANKNIFTY": 30, "FINNIFTY": 60, "STOCK": 1 },
+  "rules": {
+    "risk_per_trade_pct": 2.0,
+    "daily_loss_limit_pct": 3.0,
+    "max_drawdown_pct": 15.0,
+    "max_trades_per_day": 2,
+    "max_consecutive_losses": 2,
+    "max_open_positions": 1,
+    "min_reward_risk": 1.5,
+    "max_cost_share_of_risk_pct": 25.0,
+    "entry_start_ist": "09:20",
+    "entry_end_ist": "15:00"
+  },
+  "charges": {
+    "gst_pct": 18.0,
+    "sebi_per_crore": 10.0,
+    "option": { "brokerage_flat": 20.0, "stt_buy_pct": 0.0, "stt_sell_pct": 0.15, "txn_pct": 0.03553, "stamp_buy_pct": 0.003, "dp_per_sell": 0.0 },
+    "intraday": { "brokerage_flat": 20.0, "brokerage_pct": 0.03, "stt_buy_pct": 0.0, "stt_sell_pct": 0.025, "txn_pct": 0.00307, "stamp_buy_pct": 0.003, "dp_per_sell": 0.0 },
+    "delivery": { "brokerage_flat": 0.0, "stt_buy_pct": 0.1, "stt_sell_pct": 0.1, "txn_pct": 0.00307, "stamp_buy_pct": 0.015, "dp_per_sell": 15.34 }
+  },
+  "graduation": {
+    "min_closed_trades": 60,
+    "min_profit_factor": 1.3,
+    "max_drawdown_pct": 15.0,
+    "max_rule_blocks_last_20": 2
+  }
+}

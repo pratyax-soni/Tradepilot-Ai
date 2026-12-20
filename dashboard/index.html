@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf" content="__CSRF__">
+  <title>NSE Paper Trader</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>NSE Paper Trader</h1>
+      <p class="muted">Practice only. No broker connection and no real orders.</p>
+    </div>
+    <div class="topbar-right">
+      <span id="marketPill" class="pill">Loading</span>
+      <span id="updated" class="muted small"></span>
+    </div>
+  </header>
+
+  <main>
+    <details class="card setup" id="setupCard" open>
+      <summary><span><strong>Telegram setup</strong> <span id="setupSummary" class="muted"></span></span></summary>
+      <ol class="steps">
+        <li class="step" id="stepLogin">
+          <div class="step-head"><span class="badge" id="badgeLogin"></span><div><strong>Sign in to Claude</strong><p class="muted small">Opens a window, then your browser.</p></div></div>
+          <button id="loginBtn" type="button">Sign in</button>
+        </li>
+        <li class="step step-wide" id="stepToken">
+          <div class="step-head"><span class="badge" id="badgeToken"></span><div><strong>Save bot token</strong><p class="muted small">Get it from @BotFather. It is stored on this PC and never shown again.</p></div></div>
+          <form id="tokenForm" class="token-form" autocomplete="off">
+            <label class="sr" for="tokenInput">Telegram bot token</label>
+            <input id="tokenInput" type="password" placeholder="Paste bot token" autocomplete="new-password" spellcheck="false" maxlength="200">
+            <button type="submit" id="tokenBtn">Save</button>
+          </form>
+        </li>
+        <li class="step" id="stepBot">
+          <div class="step-head"><span class="badge" id="badgeBot"></span><div><strong>Start the bot</strong><p class="muted small">Keep its window open while you are away.</p></div></div>
+          <button id="botBtn" type="button">Start bot</button>
+        </li>
+        <li class="step step-wide" id="stepPair">
+          <div class="step-head"><span class="badge" id="badgePair"></span><div><strong>Pair your Telegram</strong><p class="muted small">Send "hi" to your bot, then run this in the bot window with its code.</p></div></div>
+          <div class="command"><code>/telegram:access pair CODE</code><button type="button" class="ghost" data-copy="/telegram:access pair ">Copy</button></div>
+        </li>
+        <li class="step step-wide" id="stepLock">
+          <div class="step-head"><span class="badge" id="badgeLock"></span><div><strong>Lock the bot to you</strong><p class="muted small">Run this in the bot window after pairing.</p></div></div>
+          <div class="command"><code>/telegram:access policy allowlist</code><button type="button" class="ghost" data-copy="/telegram:access policy allowlist">Copy</button></div>
+        </li>
+      </ol>
+      <p id="setupMsg" class="message" role="status" aria-live="polite"></p>
+    </details>
+
+    <section class="kpis" aria-label="Account summary">
+      <div class="card kpi"><span class="muted small">Paper equity</span><strong id="kpiEquity">-</strong><span id="kpiEquityNote" class="muted small"></span></div>
+      <div class="card kpi"><span class="muted small">Net profit after charges</span><strong id="kpiNet">-</strong><span id="kpiCharges" class="muted small"></span></div>
+      <div class="card kpi"><span class="muted small">Can withdraw now</span><strong id="kpiWithdraw">-</strong><span id="kpiWithdrawNote" class="muted small"></span></div>
+      <div class="card kpi"><span class="muted small">Win rate</span><strong id="kpiWin">-</strong><span id="kpiAvg" class="muted small"></span></div>
+      <div class="card kpi"><span class="muted small">Closed trades</span><strong id="kpiClosed">-</strong><span class="muted small">Goal: 60 before real money</span></div>
+    </section>
+
+    <section class="grid two">
+      <div class="card">
+        <div class="card-head"><h2>Equity curve</h2><span class="muted small">After charges and withdrawals</span></div>
+        <div id="chart" class="chart"></div>
+      </div>
+      <div class="stack">
+        <div class="card">
+          <div class="card-head"><h2>Market</h2><span id="quoteNote" class="muted small">Delayed</span></div>
+          <div id="quotes" class="quotes"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Current plan</h2></div>
+          <div id="plan"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head wrap">
+        <div><h2>Scanner watchlist</h2><p id="scanInfo" class="muted small"></p></div>
+        <div class="actions">
+          <button id="scanDaily" type="button" class="ghost">Daily scan</button>
+          <button id="scanOrb" type="button" class="ghost">Breakout scan</button>
+        </div>
+      </div>
+      <p id="scanMsg" class="message" role="status" aria-live="polite"></p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Symbol</th><th class="num">Price</th><th>Rule matched</th><th class="num">RSI / over</th><th>Time</th></tr></thead>
+        <tbody id="watchRows"></tbody>
+      </table></div>
+      <p class="muted small note">A match is a chart rule, not a recommendation to buy.</p>
+    </section>
+
+    <section class="grid two">
+      <div class="card">
+        <div class="card-head"><h2>Paper trades</h2><span id="tradeCount" class="muted small"></span></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>#</th><th>Instrument</th><th class="num">Qty</th><th class="num">Entry</th><th class="num">Exit</th><th class="num">Net</th></tr></thead>
+          <tbody id="tradeRows"></tbody>
+        </table></div>
+      </div>
+      <div class="stack">
+        <div class="card">
+          <div class="card-head"><h2>Real-money checklist</h2></div>
+          <ul id="gates" class="checks"></ul>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Alerts</h2></div>
+          <ul id="alerts" class="plain"></ul>
+        </div>
+      </div>
+    </section>
+  </main>
+  <div id="tooltip" class="tooltip" hidden></div>
+  <script src="/app.js" defer></script>
+</body>
+</html>

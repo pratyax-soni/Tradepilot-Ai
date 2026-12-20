@@ -1,0 +1,18 @@
+// TradePilot online dashboard. Deploy with online/deploy.ps1; put this PC online with online/start-online.ps1.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tradepilot",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "assets": {
+    // Filled by deploy.ps1 with the dashboard's page files only.
+    "directory": "public",
+    "binding": "ASSETS",
+    // Every request goes through the Worker first, so nothing is shown before sign-in.
+    "run_worker_first": true
+  },
+  // The tunnel's current address, written by start-online.ps1 (key "url").
+  "kv_namespaces": [{ "binding": "ORIGIN", "id": "f57da69d0b87469c9254e677762e0482" }]
+  // Secrets (online/setup-secrets.ps1): PASSCODE, SESSION_KEY, EDGE_KEY.
+}

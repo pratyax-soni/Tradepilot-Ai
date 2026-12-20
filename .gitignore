@@ -1,0 +1,18 @@
+__pycache__/
+*.pyc
+# Personal trading data and state stay on this PC.
+data/
+trader/
+*.sqlite
+# Secrets and local Claude settings.
+.env
+.env.*
+.dev.vars
+.claude/settings.local.json
+# Online (Cloudflare) build and local files.
+online/node_modules/
+online/public/
+online/.wrangler/
+online/.env.local
+online/.pids
+online/tunnel.log
