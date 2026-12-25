@@ -41,7 +41,7 @@ async function post(path, body) {
   });
   let doc = {};
   try { doc = await response.json(); } catch (_) { doc = {}; }
-  return { ok: response.ok && doc.ok !== false, message: doc.message || "Request failed." };
+  return { ok: response.ok && doc.ok !== false, message: doc.message || "Request failed.", doc };
 }
 
 function setBadge(id, state) {
@@ -273,6 +273,7 @@ function render(state) {
   renderWatchlist(state.watchlist, state.scan);
   renderTrades(state.account);
   renderChecks(state.account, state.alerts);
+  renderDesk(state.desk, state.account);
   $("updated").textContent = "Updated " + new Date(state.updated).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
 }
 
@@ -304,6 +305,138 @@ async function runAction(button, path, body, messageId) {
     await refresh();
   }
 }
+
+// ---------------------------------------------------------------- forms (this PC only)
+
+const value = (id) => $(id).value.trim();
+const amount = (id) => (value(id) === "" ? null : Number(value(id)));
+let changingKey = false;
+let jobTimer = null;
+
+function renderDesk(desk, account) {
+  if (REMOTE || !desk || desk.error) return;
+  renderDesk.lots = desk.lots;
+  lotLabel();
+  const open = account && !account.error ? account.open[0] : null;
+  $("closeForm").hidden = !open;
+  if (open) {
+    $("closeForm").dataset.id = open.id;
+    $("closeTitle").textContent = `Open now: #${open.id} ${open.instrument}, ${open.qty} at ${number(open.entry)}`;
+  }
+
+  const saved = desk.angel_saved;
+  $("angelState").textContent = saved ? "Key saved" : "To do";
+  $("angelState").className = "badge " + (saved ? "done" : "todo");
+  $("keyForm").hidden = saved && !changingKey;
+  $("fetchForm").hidden = !saved || changingKey;
+  $("aCancel").hidden = !saved;
+
+  const job = desk.job;
+  const target = job.kind === "download" ? "angelMsg" : job.kind === "backtest" ? "testMsg" : null;
+  if (target) setMessage(target, job.message, job.running ? "" : job.ok ? "ok" : "error");
+  $("aFetch").disabled = job.running;
+  $("bRun").disabled = job.running || !desk.files.length;
+  clearTimeout(jobTimer);
+  if (job.running) jobTimer = setTimeout(refresh, 2000);
+
+  const select = $("bSymbol");
+  const labels = desk.files.map((f) => `${f.symbol}: ${f.from} to ${f.to}, ${f.days} days`);
+  if (select.dataset.shown !== labels.join("|")) {
+    const chosen = select.value;
+    select.replaceChildren(...desk.files.map((f, i) => {
+      const option = el("option", "", labels[i]);
+      option.value = f.symbol;
+      return option;
+    }));
+    if (desk.files.some((f) => f.symbol === chosen)) select.value = chosen;
+    if (!desk.files.length) select.append(el("option", "", "No data yet. Download it first."));
+    select.dataset.shown = labels.join("|");
+  }
+  renderDesk.reports = desk.reports;
+  renderResult();
+}
+
+function lotLabel() {
+  const lot = (renderDesk.lots || {})[value("tInstrument").toUpperCase()];
+  $("tLotsLabel").textContent = lot > 1 ? `Lots (1 lot = ${lot})` : "Number of shares";
+}
+
+function renderResult() {
+  const report = (renderDesk.reports || []).find((r) => r.symbol === $("bSymbol").value);
+  if (!report) { $("testResult").replaceChildren(el("p", "muted small", "No result for this stock yet.")); return; }
+  const list = el("dl", "kv");
+  [["Net result", signed(report.net)], ["Charges paid", money(report.charges)], ["Trades", report.trades],
+    ["Win rate", report.win_rate === null ? "-" : report.win_rate.toFixed(1) + "%"],
+    ["Profit factor", report.profit_factor === null ? "-" : report.profit_factor.toFixed(2)], ["Biggest fall", report.drawdown.toFixed(2) + "%"]].forEach(([key, text]) => {
+    const item = el("div");
+    item.append(el("dt", "", key), el("dd", "", text));
+    list.append(item);
+  });
+  $("testResult").replaceChildren(list,
+    el("p", "small note", report.gate ? "Data check: enough data and trades to judge. This does not mean the strategy makes money." : "Data check not met: " + report.reasons.join("; ") + "."),
+    el("p", "muted small", `Data ${report.from} to ${report.to}. Tested ${report.at}.`));
+}
+
+async function submit(button, path, body, messageId) {
+  button.disabled = true;
+  let result = { ok: false, message: "The dashboard server did not respond." };
+  try { result = await post(path, body); } catch (_) { /* message above */ }
+  setMessage(messageId, result.message, result.ok ? "ok" : "error");
+  button.disabled = false;
+  await refresh();
+  return result;
+}
+
+const trade = () => ({ instrument: value("tInstrument"), segment: $("tSegment").value, entry: amount("tEntry"), stop: amount("tStop"),
+  target: amount("tTarget"), lots: amount("tLots"), reason: value("tReason") });
+
+function showCheck(result) {
+  const m = result.doc.metrics || {};
+  const items = (result.doc.problems || []).map((p) => el("li", "", p));
+  if (m.capital !== undefined) {
+    items.push(el("li", "muted", `Quantity ${result.doc.qty}. Uses ${money(m.capital)}. If the stop hits you lose ${money(m.risk_with_costs)} (limit ${money(m.allowed_risk)}). If the target hits you make ${money(m.net_reward)}.`));
+  }
+  $("tradeProblems").replaceChildren(...items);
+}
+
+$("tInstrument").addEventListener("input", lotLabel);
+$("tCheck").addEventListener("click", async (event) => {
+  const result = await submit(event.currentTarget, "/api/paper/check", trade(), "tradeMsg");
+  if (result.ok && !result.doc.allowed) setMessage("tradeMsg", result.message, "error");
+  showCheck({ doc: result.doc || {} });
+});
+$("tradeForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const result = await submit($("tOpen"), "/api/paper/open", trade(), "tradeMsg");
+  showCheck({ doc: result.doc || {} });
+  if (result.ok) $("tradeForm").reset();
+});
+$("closeForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const result = await submit($("cBtn"), "/api/paper/close", { id: Number($("closeForm").dataset.id), exit: amount("cExit"), notes: value("cNotes") }, "closeMsg");
+  if (result.ok) $("closeForm").reset();
+});
+$("keyForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const body = { key: value("aKey"), client: value("aClient") };
+  $("aKey").value = "";
+  const result = await submit($("aSave"), "/api/angel/save", body, "angelMsg");
+  if (result.ok) { changingKey = false; $("aClient").value = ""; await refresh(); }
+});
+$("aChange").addEventListener("click", () => { changingKey = true; refresh(); });
+$("aCancel").addEventListener("click", () => { changingKey = false; $("aKey").value = ""; refresh(); });
+$("fetchForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const body = { symbols: value("aSymbols"), months: amount("aMonths"), pin: value("aPin"), totp: value("aTotp") };
+  $("aPin").value = "";
+  $("aTotp").value = "";
+  await submit($("aFetch"), "/api/angel/fetch", body, "angelMsg");
+});
+$("testForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await submit($("bRun"), "/api/backtest", { symbol: $("bSymbol").value }, "testMsg");
+});
+$("bSymbol").addEventListener("change", renderResult);
 
 $("loginBtn").addEventListener("click", (event) => runAction(event.currentTarget, "/api/login", {}, "setupMsg"));
 $("botBtn").addEventListener("click", (event) => runAction(event.currentTarget, "/api/bot/start", {}, "setupMsg"));
@@ -338,6 +471,7 @@ window.addEventListener("resize", () => {
 });
 if (REMOTE) {
   $("setupCard").hidden = true;
+  $("deskCards").hidden = true;
   $("scanDaily").hidden = true;
   $("scanOrb").hidden = true;
 }

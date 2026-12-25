@@ -40,16 +40,17 @@ export async function main(argv: string[]): Promise<number> {
   if (!Number.isInteger(months) || months < 1 || months > 120) throw new Error('--months must be 1..120')
   const creds = { apiKey: need('ANGEL_API_KEY'), clientCode: need('ANGEL_CLIENT_CODE'), pin: need('ANGEL_PIN'), totp: need('ANGEL_TOTP') }
   mkdirSync(outDir, { recursive: true })
-  const rows = await master(outDir)
   const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10)
   const from = new Date(Date.parse(`${today}T00:00:00Z`))
   from.setUTCMonth(from.getUTCMonth() - months)
   const fromDate = from.toISOString().slice(0, 10)
 
+  // Sign in first: the TOTP lives 30 seconds and the instrument list is a 40 MB download.
   const session = await login(fetch, creds)
   console.log(`Signed in to SmartAPI. Downloading ${fromDate} to ${today}, 5-minute bars.`)
   let failed = 0
   try {
+    const rows = await master(outDir)
     for (const sym of symbols) {
       const hit = findNseToken(rows, sym)
       if (!hit) {

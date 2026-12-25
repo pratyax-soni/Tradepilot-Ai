@@ -2,15 +2,19 @@ import http.client
 import importlib.util
 import json
 import os
+import sys
 import tempfile
 import threading
+import time
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("dashboard_server", ROOT / "dashboard" / "server.py")
 server = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(server)
+IST = timezone(timedelta(hours=5, minutes=30))
 TOKEN = "123456789:AAH" + "x" * 32
 
 
@@ -141,6 +145,78 @@ class Dashboard(unittest.TestCase):
     def test_unknown_scan_rejected(self):
         self.assertEqual(self.call("POST", "/api/scan", {"mode": "x; calc"})[0], 400)
 
+    def test_paper_trade_forms(self):
+        idea = {"instrument": "abc", "segment": "delivery", "entry": 100, "stop": 95, "target": 112, "lots": 20, "reason": "test"}
+        original = server.desk.check, server.desk.Journal.open_trade
+        noon = datetime(2026, 12, 21, 12, 0, tzinfo=IST)  # a Monday, inside the entry window
+        server.desk.check = lambda i, s, c: original[0](i, s, c, noon)
+        server.desk.Journal.open_trade = lambda j, i, r: original[1](j, i, r, noon)
+        try:
+            for change in ({"entry": "100"}, {"entry": None}, {"lots": 1.5}, {"lots": True}, {"instrument": "A;B"}, {"segment": "future"}):
+                self.assertEqual(self.call("POST", "/api/paper/check", dict(idea, **change))[0], 400, change)
+            self.assertEqual(self.call("POST", "/api/paper/check", raw='{"instrument":"ABC","segment":"delivery","entry":NaN}')[0], 400)
+            doc = json.loads(self.call("POST", "/api/paper/check", idea)[2])
+            self.assertTrue(doc["allowed"], doc)
+            self.assertEqual(self.call("POST", "/api/paper/open", dict(idea, reason=" "))[0], 400)
+            code, _, text = self.call("POST", "/api/paper/open", dict(idea, lots=5000))
+            self.assertEqual(code, 409)
+            self.assertTrue(json.loads(text)["problems"])
+            self.assertEqual(self.call("POST", "/api/paper/open", idea)[0], 200)
+            self.assertEqual(self.call("POST", "/api/paper/open", idea)[0], 409)  # one position at a time
+            trade = json.loads(self.call("GET", "/api/state")[2])["account"]["open"][0]
+            self.assertEqual((trade["instrument"], trade["qty"]), ("ABC", 20))
+            self.assertEqual(self.call("POST", "/api/paper/close", {"id": trade["id"], "exit": -1})[0], 400)
+            self.assertEqual(self.call("POST", "/api/paper/close", {"id": trade["id"], "exit": 108})[0], 200)
+            self.assertEqual(self.call("POST", "/api/paper/close", {"id": trade["id"], "exit": 108})[0], 400)
+        finally:
+            server.desk.check, server.desk.Journal.open_trade = original
+            server.JOURNAL.unlink()
+            server.JOURNAL.parent.rmdir()
+
+    def wait_job(self):
+        for _ in range(600):
+            job = server.desk.job_state()
+            if not job["running"]:
+                return job
+            time.sleep(0.05)
+        self.fail("job did not finish")
+
+    def test_angel_forms_keep_secrets(self):
+        desk = server.desk
+        saved = desk.TRADEPILOT, desk.angel_script
+        root = Path(self.tmp.name) / "tp"
+        (root / "tools").mkdir(parents=True)
+        seen = root / "seen.json"
+        fake = root / "fake.py"
+        fake.write_text("import sys, pathlib\nt = sys.stdin.read()\npathlib.Path(%r).write_text(t)\n"
+                        "print('echo ' + t, flush=True)\nprint('args ' + ' '.join(sys.argv[1:]))\n" % str(seen), encoding="utf-8")
+        desk.TRADEPILOT = root
+        desk.angel_script = lambda step: [sys.executable, str(fake), step]
+        good = {"symbols": "reliance, M&M", "months": 26, "pin": "4821", "totp": "730164"}
+        try:
+            self.assertEqual(self.call("POST", "/api/angel/fetch", good)[0], 409)  # no key yet
+            for body in ({"key": "", "client": "A123456"}, {"key": "abcd1234", "client": "x"}, {"key": "a b;c", "client": "A123456"}):
+                self.assertEqual(self.call("POST", "/api/angel/save", body)[0], 400)
+            (root / ".angel.local").write_text("{}")
+            for change in ({"pin": "12"}, {"totp": "12345a"}, {"totp": 730164}, {"symbols": ""}, {"symbols": "A;B"}, {"months": 0}):
+                self.assertEqual(self.call("POST", "/api/angel/fetch", dict(good, **change))[0], 400, change)
+            code, _, text = self.call("POST", "/api/angel/fetch", good)
+            self.assertEqual(code, 202)
+            job = self.wait_job()
+            self.assertTrue(job["ok"], job)
+            self.assertEqual(json.loads(seen.read_text()), {"pin": "4821", "totp": "730164"})
+            self.assertEqual(job["lines"], ["args fetch -Symbols RELIANCE,M&M -Months 26"])  # the echoed secrets were dropped
+            state = self.call("GET", "/api/state")[2]
+            self.assertTrue(json.loads(state)["desk"]["angel_saved"])
+            for secret in ("730164", "4821"):
+                self.assertNotIn(secret, text + json.dumps(json.loads(state)["desk"]))
+        finally:
+            desk.TRADEPILOT, desk.angel_script = saved
+
+    def test_backtest_needs_known_data(self):
+        for name, code in (("../x", 400), ("NOSUCHDATA", 404), (None, 400)):
+            self.assertEqual(self.call("POST", "/api/backtest", {"symbol": name})[0], code)
+
     def test_remote_state_needs_edge_key(self):
         tunnel = {"Host": "abc.trycloudflare.com"}
         saved = server.EDGE_KEY
@@ -153,6 +229,7 @@ class Dashboard(unittest.TestCase):
             code, _, text = self.call("GET", "/api/remote-state", headers=dict(tunnel, **{"X-NPT-Edge-Key": "k" * 40}))
             self.assertEqual(code, 200)
             self.assertIn("account", json.loads(text))
+            self.assertNotIn("desk", json.loads(text))  # forms and key status stay on this PC
             # The key opens only that read: actions and the normal page still need this PC.
             self.assertEqual(self.call("GET", "/api/state", headers=dict(tunnel, **{"X-NPT-Edge-Key": "k" * 40}))[0], 403)
             self.assertEqual(self.call("POST", "/api/scan", {"mode": "daily"}, dict(tunnel, **{"X-NPT-Edge-Key": "k" * 40,

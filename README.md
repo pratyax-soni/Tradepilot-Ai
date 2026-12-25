@@ -28,6 +28,19 @@ python -m npt report
 
 For `--lots`, use lots for an index and number of shares for a stock.
 
+## Do it from the dashboard instead
+
+`powershell -ExecutionPolicy Bypass -File online\start-online.ps1` starts the dashboard at http://127.0.0.1:8765.
+On this PC it has forms for all of it:
+
+- **New paper trade**: check a trade against the rules, open it, and close it.
+- **Angel One data**: save the SmartAPI key, then download candles with your PIN and TOTP. "Where do I find these?"
+  explains each one. The key is stored encrypted for your Windows account; the PIN and TOTP are never stored.
+- **Strategy backtest**: test the strategy on the downloaded data. The price tick comes from Angel One's
+  instrument list, and the train period is 6 months, or 1 month when there is less than 8 months of data.
+
+The online copy does not show these forms and cannot run them.
+
 ## Using TradingView
 
 1. Practise in TradingView's Paper Trading account, and record each trade here.

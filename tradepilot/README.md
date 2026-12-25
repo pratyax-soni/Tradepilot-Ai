@@ -33,6 +33,7 @@ npm run backtest -- --mode A
 CSV columns: `time,open,high,low,close,volume`; `time` is epoch seconds or ISO-8601 with an offset (times without a
 timezone are refused). Optional `--vix FILE` (daily `date,close`) applies the India VIX band using the previous
 day's close. `--bars` is a full session's bar count (75 for NSE 5-minute data; Yahoo stock data has 72).
+`--tick` is the price step in paise and differs by stock: see `tick_size` in Angel One's instrument list.
 
 Worker: `cd apps/worker` then `npx wrangler dev`. D1 (later phases):
 `npx wrangler d1 create tradepilot` then `npx wrangler d1 migrations apply tradepilot --local`.

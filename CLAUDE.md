@@ -24,3 +24,9 @@ Use `/nse-scanner`, `/nse-news`, `/nse-entry`, `/nse-exit`, `/nse-timemachine`, 
 ## Accuracy
 
 Say when data is delayed, partial or from the index rather than an option premium. Check the market clock before calling a setup live.
+
+## Code graph
+
+A local graph of the code is in `graphify-out/` (not committed; build it with `graphify extract . --code-only`).
+Use it before searching: `graphify def NAME`, `graphify callers NAME`, `graphify outline FILE`, or
+`graphify query "question"`. After changing code, run `graphify update .`.

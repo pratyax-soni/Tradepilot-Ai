@@ -1,0 +1,345 @@
+"""What the dashboard forms do: paper trades, the Angel One candle download and the backtest.
+
+Read-only towards the broker: the only thing asked of Angel One is past candles, through
+tradepilot/tools/angel-fetch.ps1. The API key is stored by that script (encrypted for this Windows
+account). The PIN and TOTP go to it on standard input and are never stored, logged or returned.
+"""
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+
+from . import ROOT, load_config
+from .journal import Journal
+from .risk import Idea, check
+
+TRADEPILOT = ROOT / "tradepilot"
+SYMBOL_RE = re.compile(r"^[A-Z0-9&-]{1,20}$")
+CLIENT_RE = re.compile(r"^[A-Z0-9]{4,20}$")
+KEY_RE = re.compile(r"^[A-Za-z0-9_-]{4,64}$")
+SEGMENTS = ("option", "intraday", "delivery")
+MAX_SYMBOLS = 10
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+_paper_lock = threading.Lock()
+_job_lock = threading.Lock()
+_job = {"running": False, "kind": None, "ok": None, "message": "", "lines": []}
+_file_cache = {}
+
+
+def bad(message, code=400):
+    return code, {"ok": False, "message": message}
+
+
+# ---------------------------------------------------------------- paper trades
+
+def number(body, key, label):
+    value = body.get(key)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 < value < 1e7:
+        raise ValueError("%s must be a number above 0." % label)
+    return float(value)
+
+
+def whole(body, key, label, top):
+    value = body.get(key)
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= top:
+        raise ValueError("%s must be a whole number from 1 to %d." % (label, top))
+    return value
+
+
+def symbol_of(value):
+    name = value.strip().upper() if isinstance(value, str) else ""
+    if not SYMBOL_RE.match(name):
+        raise ValueError("Enter an NSE symbol such as RELIANCE or NIFTY.")
+    return name
+
+
+def idea_from(body, config):
+    name = symbol_of(body.get("instrument"))
+    segment = body.get("segment")
+    if segment not in SEGMENTS:
+        raise ValueError("Choose option, intraday or delivery.")
+    lot = config["lot_sizes"].get(name, config["lot_sizes"]["STOCK"])
+    lots = whole(body, "lots", "Quantity", 100000)
+    return Idea(name, segment, number(body, "entry", "Entry"), number(body, "stop", "Stop"),
+                number(body, "target", "Target"), lots * lot, lot)
+
+
+def paper(journal_path, work):
+    """Runs work(journal, config) alone, so two quick clicks cannot both pass the one-position rule."""
+    config = load_config()
+    try:
+        with _paper_lock:
+            journal_path.parent.mkdir(parents=True, exist_ok=True)
+            journal = Journal(journal_path, config)
+            try:
+                return work(journal, config)
+            finally:
+                journal.close()
+    except ValueError as exc:
+        return bad(str(exc))
+
+
+def paper_check(journal_path, body):
+    def work(journal, config):
+        idea = idea_from(body, config)
+        problems, metrics = check(idea, journal.state(), config)
+        return 200, {"ok": True, "allowed": not problems, "problems": problems, "metrics": metrics, "qty": idea.qty,
+                     "message": "This trade fits the rules." if not problems else "The rules block this trade."}
+    return paper(journal_path, work)
+
+
+def paper_open(journal_path, body):
+    def work(journal, config):
+        idea = idea_from(body, config)
+        reason = body.get("reason")
+        if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 500:
+            raise ValueError("Write why you are taking this trade (up to 500 characters).")
+        trade_id, problems, metrics = journal.open_trade(idea, reason)
+        if problems:
+            return 409, {"ok": False, "allowed": False, "problems": problems, "metrics": metrics, "qty": idea.qty,
+                         "message": "The rules block this trade. Nothing was opened."}
+        return 200, {"ok": True, "message": "Paper trade #%d opened." % trade_id}
+    return paper(journal_path, work)
+
+
+def paper_close(journal_path, body):
+    def work(journal, _config):
+        notes = body.get("notes") or ""
+        if not isinstance(notes, str) or len(notes) > 500:
+            raise ValueError("Notes can be up to 500 characters.")
+        trade_id = whole(body, "id", "Trade number", 10 ** 9)
+        # Zero is allowed: an option can expire worthless.
+        price = 0.0 if body.get("exit") == 0 and not isinstance(body.get("exit"), bool) else number(body, "exit", "Exit price")
+        net, charges = journal.close_trade(trade_id, price, notes.strip())
+        return 200, {"ok": True, "message": "Trade #%d closed: net Rs %s after Rs %s charges." %
+                     (trade_id, format(net, ",.2f"), format(charges, ",.2f"))}
+    return paper(journal_path, work)
+
+
+# ---------------------------------------------------------------- background job (one at a time)
+
+def child_env():
+    return {k: v for k, v in os.environ.items()
+            if k not in ("CLAUDECODE", "NPT_EDGE_KEY") and not k.startswith("CLAUDE_CODE_")}
+
+
+def job_state():
+    with _job_lock:
+        return dict(_job, lines=list(_job["lines"]))
+
+
+def note(line):
+    with _job_lock:
+        _job["lines"] = (_job["lines"] + [line])[-60:]
+        _job["message"] = line
+
+
+def stop_tree(proc):
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, creationflags=NO_WINDOW)
+    else:
+        proc.kill()
+
+
+def stream(cmd, stdin_text, timeout, secrets=()):
+    """Runs a command, showing its output line by line. A line holding a secret is dropped."""
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                            encoding="utf-8", errors="replace", cwd=str(TRADEPILOT), env=child_env(), creationflags=NO_WINDOW)
+    timed_out = threading.Event()
+    timer = threading.Timer(timeout, lambda: (timed_out.set(), stop_tree(proc)))
+    timer.start()
+    try:
+        try:
+            proc.stdin.write(stdin_text)
+            proc.stdin.close()
+        except OSError:
+            pass
+        for raw in proc.stdout:
+            line = raw.strip()
+            if line and not any(s and s in line for s in secrets):
+                note(line[:300])
+        code = proc.wait()
+    finally:
+        timer.cancel()
+        proc.stdout.close()
+    if timed_out.is_set():
+        raise RuntimeError("Stopped: it took too long.")
+    return code
+
+
+def start_job(kind, message, work):
+    with _job_lock:
+        if _job["running"]:
+            return bad("Wait for the running %s to finish." % _job["kind"], 409)
+        _job.update(running=True, kind=kind, ok=None, message=message, lines=[])
+
+    def run():
+        ok, text = False, "It failed on this PC."
+        try:
+            ok, text = work()
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+            text = str(exc)[:220] or text
+        finally:
+            with _job_lock:
+                _job.update(running=False, ok=ok, message=text)
+
+    threading.Thread(target=run, daemon=True).start()
+    return 202, {"ok": True, "message": message}
+
+
+# ---------------------------------------------------------------- Angel One
+
+def angel_script(step):
+    return ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+            str(TRADEPILOT / "tools" / "angel-fetch.ps1"), "-FromDashboard", step]
+
+
+def angel_saved():
+    return (TRADEPILOT / ".angel.local").exists()
+
+
+def angel_save(body):
+    key, client = body.get("key"), body.get("client")
+    key = key.strip() if isinstance(key, str) else ""
+    client = client.strip().upper() if isinstance(client, str) else ""
+    if not KEY_RE.match(key):
+        return bad("That does not look like a SmartAPI key. Nothing was saved.")
+    if not CLIENT_RE.match(client):
+        return bad("That does not look like an Angel One client code. Nothing was saved.")
+    done = subprocess.run(angel_script("save"), input=json.dumps({"key": key, "client": client}), capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", timeout=40, cwd=str(TRADEPILOT), env=child_env(), creationflags=NO_WINDOW)
+    if done.returncode or not angel_saved():
+        return bad("The key could not be saved on this PC.", 500)
+    return 200, {"ok": True, "message": "Saved, encrypted for your Windows account."}
+
+
+def angel_fetch(body):
+    if not angel_saved():
+        return bad("Save the API key and client code first.", 409)
+    pin, totp, names = body.get("pin"), body.get("totp"), body.get("symbols")
+    if not isinstance(pin, str) or not re.fullmatch(r"\d{4,6}", pin):
+        return bad("The PIN is the 4 to 6 digit number you use to log in to Angel One.")
+    if not isinstance(totp, str) or not re.fullmatch(r"\d{6}", totp):
+        return bad("The TOTP is the 6-digit code showing in your authenticator app now.")
+    try:
+        months = whole(body, "months", "Months", 60)
+        symbols = list(dict.fromkeys(symbol_of(s) for s in names.split(",") if s.strip())) if isinstance(names, str) else []
+    except ValueError as exc:
+        return bad(str(exc))
+    if not 1 <= len(symbols) <= MAX_SYMBOLS:
+        return bad("Enter 1 to %d stocks, separated by commas." % MAX_SYMBOLS)
+
+    def work():
+        cmd = angel_script("fetch") + ["-Symbols", ",".join(symbols), "-Months", str(months)]
+        code = stream(cmd, json.dumps({"pin": pin, "totp": totp}), 1800, (pin + totp, totp))
+        if code == 0:
+            return True, "Download finished. Now run the backtest."
+        lines = job_state()["lines"]
+        return False, "Download failed: %s" % (lines[-1] if lines else "no reply from Angel One.")
+
+    return start_job("download", "Connecting to Angel One...", work)
+
+
+# ---------------------------------------------------------------- backtest
+
+def tick_paise(symbol):
+    """The exchange tick from Angel One's instrument list, or None when the list is not here yet."""
+    path = TRADEPILOT / "data" / "angel-instruments.json"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    hit = re.search(r'\{[^{}]*"symbol":"%s-EQ"[^{}]*"exch_seg":"NSE"[^{}]*"tick_size":"([\d.]+)"' % re.escape(symbol), text)
+    tick = float(hit.group(1)) if hit else 0
+    return int(tick) if tick >= 1 and tick == int(tick) else None
+
+
+def describe(path):
+    """Dates and bars per day of one candle file, remembered until the file changes."""
+    stat = path.stat()
+    stamp = (stat.st_mtime_ns, stat.st_size)
+    if _file_cache.get(path, (None,))[0] == stamp:
+        return _file_cache[path][1]
+    days = {}
+    with open(path, encoding="utf-8") as fh:
+        next(fh, None)
+        for line in fh:
+            first = line.split(",", 1)[0].strip()
+            try:
+                when = datetime.fromtimestamp(int(first), timezone.utc) if first.isdigit() else datetime.fromisoformat(first.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            day = (when.astimezone(timezone.utc) + timedelta(minutes=330)).date().isoformat()
+            days[day] = days.get(day, 0) + 1
+    counts = sorted(days.values())
+    out = {"symbol": path.name[:-len("_5m.csv")], "from": min(days, default=None), "to": max(days, default=None), "days": len(days),
+           "months": len({d[:7] for d in days}), "bars": counts[len(counts) // 2] if counts else 0,
+           "saved": datetime.fromtimestamp(stat.st_mtime).strftime("%d %b, %H:%M")}
+    _file_cache[path] = (stamp, out)
+    return out
+
+
+def candle_files():
+    out = []
+    for path in sorted((TRADEPILOT / "data").glob("*_5m.csv")):
+        try:
+            out.append(describe(path))
+        except OSError:
+            continue
+    return out
+
+
+def report_of(symbol):
+    path = TRADEPILOT / "data" / ("%s_report.json" % symbol)
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        m, gate = doc["metrics"], doc["gate"]
+        return {"symbol": symbol, "at": datetime.fromtimestamp(path.stat().st_mtime).strftime("%d %b, %H:%M"),
+                "from": doc["audit"]["firstDate"], "to": doc["audit"]["lastDate"], "trades": m["trades"],
+                "net": m["netPnl"] / 100, "charges": m["totalCharges"] / 100, "win_rate": m["winRatePct"],
+                "profit_factor": m["profitFactor"], "drawdown": m["maxDrawdownPct"], "gate": bool(gate["met"]), "reasons": gate["reasons"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def backtest(body):
+    try:
+        symbol = symbol_of(body.get("symbol"))
+    except ValueError as exc:
+        return bad(str(exc))
+    path = TRADEPILOT / "data" / ("%s_5m.csv" % symbol)
+    if not path.is_file():
+        return bad("There is no downloaded data for %s." % symbol, 404)
+    node = shutil.which("node")
+    tsx = TRADEPILOT / "node_modules" / "tsx" / "dist" / "cli.mjs"
+    if not node or not tsx.is_file():
+        return bad("Run npm install in the tradepilot folder first.", 409)
+
+    def work():
+        info = describe(path)
+        train = 6 if info["months"] >= 8 else 1
+        tick = tick_paise(symbol)
+        report = TRADEPILOT / "data" / ("%s_report.json" % symbol)
+        started = time.time()
+        code = stream([node, str(tsx), "packages/core/src/cli/backtest.ts", "--mode", "B", "--symbol", symbol,
+                       "--csv", "data/%s" % path.name, "--tick", str(tick or 10), "--bars", str(info["bars"] or 75),
+                       "--train", str(train), "--test", "1", "--json", "data/%s" % report.name], "", 900)
+        if code or not report.is_file() or report.stat().st_mtime < started - 2:
+            lines = job_state()["lines"]
+            return False, "Backtest failed: %s" % (lines[-1] if lines else "no output.")
+        return True, "Backtest finished for %s.%s" % (symbol, "" if tick else " Price tick not known, so 10 paise was used.")
+
+    return start_job("backtest", "Testing %s..." % symbol, work)
+
+
+def desk_state():
+    files = candle_files()
+    return {"angel_saved": angel_saved(), "job": job_state(), "files": files,
+            "reports": [r for r in (report_of(f["symbol"]) for f in files) if r],
+            "lots": load_config()["lot_sizes"]}

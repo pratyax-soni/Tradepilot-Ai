@@ -12,7 +12,7 @@
   <header class="topbar">
     <div>
       <h1>NSE Paper Trader</h1>
-      <p class="muted">Practice only. No broker connection and no real orders.</p>
+      <p class="muted">Practice only. It cannot send a real order.</p>
     </div>
     <div class="topbar-right">
       <span id="marketPill" class="pill">Loading</span>
@@ -21,7 +21,7 @@
   </header>
 
   <main>
-    <details class="card setup" id="setupCard" open>
+    <details class="card setup" id="setupCard">
       <summary><span><strong>Telegram setup</strong> <span id="setupSummary" class="muted"></span></span></summary>
       <ol class="steps">
         <li class="step" id="stepLogin">
@@ -58,6 +58,70 @@
       <div class="card kpi"><span class="muted small">Can withdraw now</span><strong id="kpiWithdraw">-</strong><span id="kpiWithdrawNote" class="muted small"></span></div>
       <div class="card kpi"><span class="muted small">Win rate</span><strong id="kpiWin">-</strong><span id="kpiAvg" class="muted small"></span></div>
       <div class="card kpi"><span class="muted small">Closed trades</span><strong id="kpiClosed">-</strong><span class="muted small">Goal: 60 before real money</span></div>
+    </section>
+
+    <section class="grid even" id="deskCards" aria-label="Forms">
+      <div class="stack">
+      <div class="card">
+        <div class="card-head"><h2>New paper trade</h2><span class="muted small">Practice money only</span></div>
+        <form id="tradeForm" class="form" autocomplete="off" novalidate>
+          <label>Symbol<input id="tInstrument" maxlength="20" placeholder="RELIANCE" autocapitalize="characters" spellcheck="false"></label>
+          <label>Type<select id="tSegment"><option value="delivery">Stock, delivery</option><option value="intraday">Stock, intraday</option><option value="option">Option buy</option></select></label>
+          <label>Entry price<input id="tEntry" type="number" min="0" step="0.05" inputmode="decimal"></label>
+          <label>Stop price<input id="tStop" type="number" min="0" step="0.05" inputmode="decimal"></label>
+          <label>Target price<input id="tTarget" type="number" min="0" step="0.05" inputmode="decimal"></label>
+          <label><span id="tLotsLabel">Number of shares</span><input id="tLots" type="number" min="1" step="1" value="1" inputmode="numeric"></label>
+          <label class="full">Why are you taking it?<input id="tReason" maxlength="500" placeholder="Needed to open the trade"></label>
+          <div class="full actions"><button type="button" id="tCheck" class="ghost">Check rules</button><button type="submit" id="tOpen">Open paper trade</button></div>
+        </form>
+        <p id="tradeMsg" class="message" role="status" aria-live="polite"></p>
+        <ul id="tradeProblems" class="problems"></ul>
+        <form id="closeForm" class="form split" autocomplete="off" novalidate hidden>
+          <strong class="full" id="closeTitle"></strong>
+          <label>Exit price<input id="cExit" type="number" min="0" step="0.05" inputmode="decimal"></label>
+          <label>What did you learn?<input id="cNotes" maxlength="500"></label>
+          <div class="full actions"><button type="submit" id="cBtn">Close paper trade</button></div>
+        </form>
+        <p id="closeMsg" class="message" role="status" aria-live="polite"></p>
+      </div>
+        <div class="card">
+          <div class="card-head"><h2>Strategy backtest</h2><span class="muted small">On past data, after charges</span></div>
+          <form id="testForm" class="form" autocomplete="off">
+            <label class="full">Data<select id="bSymbol"></select></label>
+            <div class="full actions"><button type="submit" id="bRun">Run backtest</button></div>
+          </form>
+          <p id="testMsg" class="message" role="status" aria-live="polite"></p>
+          <div id="testResult"></div>
+        </div>
+      </div>
+      <div class="stack">
+        <div class="card">
+          <div class="card-head"><h2>Angel One data</h2><span id="angelState" class="badge todo">To do</span></div>
+          <form id="keyForm" class="form" autocomplete="off" novalidate>
+            <label>API key<input id="aKey" type="password" maxlength="64" autocomplete="new-password" spellcheck="false"></label>
+            <label>Client code<input id="aClient" maxlength="20" placeholder="A123456" autocapitalize="characters" spellcheck="false"></label>
+            <div class="full actions"><button type="submit" id="aSave">Save key</button><button type="button" id="aCancel" class="ghost" hidden>Cancel</button></div>
+          </form>
+          <form id="fetchForm" class="form" autocomplete="off" novalidate hidden>
+            <label class="full">Stocks<input id="aSymbols" value="RELIANCE,HDFCBANK,ICICIBANK" maxlength="220" spellcheck="false"></label>
+            <label>Months<input id="aMonths" type="number" min="1" max="60" step="1" value="26" inputmode="numeric"></label>
+            <label>PIN<input id="aPin" type="password" maxlength="6" inputmode="numeric" autocomplete="new-password"></label>
+            <label>TOTP (6 digits)<input id="aTotp" type="password" maxlength="6" inputmode="numeric" autocomplete="one-time-code"></label>
+            <div class="full actions"><button type="submit" id="aFetch">Download data</button><button type="button" id="aChange" class="ghost">Change key</button></div>
+          </form>
+          <p id="angelMsg" class="message" role="status" aria-live="polite"></p>
+          <details class="guide">
+            <summary>Where do I find these?</summary>
+            <dl>
+              <dt>API key</dt><dd>Sign in at <a href="https://smartapi.angelone.in/" target="_blank" rel="noopener noreferrer">smartapi.angelone.in</a>, create an app, and copy the API key shown for it.</dd>
+              <dt>Client code</dt><dd>Your Angel One login ID, in your profile in the Angel One app.</dd>
+              <dt>PIN</dt><dd>The PIN you use to open the Angel One app.</dd>
+              <dt>TOTP</dt><dd>One time: open <a href="https://smartapi.angelone.in/enable-totp" target="_blank" rel="noopener noreferrer">enable TOTP</a> and scan its QR code with Google Authenticator. After that, type the 6 digits the app shows. They change every 30 seconds.</dd>
+            </dl>
+            <p class="muted small">The API key is saved on this PC, encrypted. The PIN and TOTP are used once and never saved.</p>
+          </details>
+        </div>
+      </div>
     </section>
 
     <section class="grid two">

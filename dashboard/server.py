@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Local NSE Paper Trader dashboard. Standard library only.
 
-It listens on 127.0.0.1 only, never returns a saved token, has no broker
-connection, and has no route that can place an order.
+It listens on 127.0.0.1 only, never returns a saved token or key, and has no
+route that can place an order. The one broker call it can start is the read-only
+candle download in npt/desk.py.
 """
 import argparse
 import hmac
@@ -27,7 +28,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from npt import load_config  # noqa: E402
+from npt import desk, load_config  # noqa: E402
 from npt.journal import Journal  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -276,12 +277,15 @@ def section(fn):
         return {"error": True}
 
 
-def full_state():
+def full_state(remote=False):
     with _lock:
         scan = dict(_scan)
-    return {"status": section(system_status), "market": section(fetch_market), "account": section(account),
+    out = {"status": section(system_status), "market": section(fetch_market), "account": section(account),
             "watchlist": section(watchlist), "plan": section(plan), "alerts": section(alert_rules), "scan": scan,
             "updated": datetime.now(timezone.utc).isoformat()}
+    if not remote:  # the forms, their progress and the key status stay on this PC
+        out["desk"] = section(desk.desk_state)
+    return out
 
 
 # ---------------------------------------------------------------- actions
@@ -361,7 +365,11 @@ def action_scan(body):
     return 202, {"ok": True, "message": "Scan started."}
 
 
-ACTIONS = {"/api/token": action_token, "/api/login": action_login, "/api/bot/start": action_bot, "/api/scan": action_scan}
+ACTIONS = {"/api/token": action_token, "/api/login": action_login, "/api/bot/start": action_bot, "/api/scan": action_scan,
+           "/api/paper/check": lambda body: desk.paper_check(JOURNAL, body),
+           "/api/paper/open": lambda body: desk.paper_open(JOURNAL, body),
+           "/api/paper/close": lambda body: desk.paper_close(JOURNAL, body),
+           "/api/angel/save": desk.angel_save, "/api/angel/fetch": desk.angel_fetch, "/api/backtest": desk.backtest}
 
 
 # ---------------------------------------------------------------- http
@@ -401,7 +409,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/remote-state":
             if not self.edge_ok():
                 return self.send_json(403, {"ok": False, "message": "Forbidden."})
-            return self.send_json(200, full_state())
+            return self.send_json(200, full_state(remote=True))
         if not self.host_ok():
             return self.send_json(403, {"ok": False, "message": "Forbidden host."})
         if path == "/api/state":
