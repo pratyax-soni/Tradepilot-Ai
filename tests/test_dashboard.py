@@ -131,13 +131,51 @@ class Dashboard(unittest.TestCase):
             self.assertEqual(self.call("POST", "/api/token/import")[0], 404)
             env.write_text("TELEGRAM_CHAT_ID=5\n", encoding="utf-8")
             self.assertEqual(self.call("POST", "/api/token/import")[0], 404)
-            env.write_text("TELEGRAM_BOT_TOKEN='%s'\n" % TOKEN, encoding="utf-8")
+            env.write_text("TELEGRAM_BOT_TOKEN='%s'\nTELEGRAM_CHAT_ID=-100123456\n" % TOKEN, encoding="utf-8")
             code, _, text = self.call("POST", "/api/token/import")
             self.assertEqual(code, 200)
             self.assertNotIn(TOKEN, text)
             self.assertEqual((server.TELEGRAM_DIR / ".env").read_text(encoding="utf-8"), "TELEGRAM_BOT_TOKEN=%s\n" % TOKEN)
         finally:
             server.desk.BOT_ENV = saved
+
+    def test_signal_goes_only_to_the_private_chat(self):
+        saved, post = server.desk.BOT_ENV, server.post_message
+        env = server.desk.BOT_ENV = Path(self.tmp.name) / "oldbot2.env"
+        sent, answer = [], [True]
+        server.post_message = lambda *args: (sent.append(args), answer[0])[1]
+        chat = server.TELEGRAM_DIR / "signal_chat"
+        chat.unlink(missing_ok=True)
+        try:
+            env.write_text("TELEGRAM_BOT_TOKEN=%s\nTELEGRAM_CHAT_ID=-100123456\n" % TOKEN, encoding="utf-8")
+            self.assertEqual(self.call("POST", "/api/token/import")[0], 200)
+            self.assertEqual(self.call("POST", "/api/telegram/test")[0], 409)  # a group is never used
+            self.assertIsNone(server.desk.notify("x"))
+            self.assertEqual(sent, [])
+            env.write_text("TELEGRAM_BOT_TOKEN=%s\nTELEGRAM_CHAT_ID=987654321\n" % TOKEN, encoding="utf-8")
+            text = self.call("POST", "/api/token/import")[2] + self.call("POST", "/api/telegram/test")[2] + self.call("GET", "/api/state")[2]
+            self.assertEqual([a[:2] for a in sent], [(TOKEN, "987654321")])
+            self.assertTrue(json.loads(self.call("GET", "/api/state")[2])["status"]["signals_to_telegram"])
+            for answer[0], word in ((False, "refused"), (None, "reached")):
+                code, _, reply = self.call("POST", "/api/telegram/test")
+                self.assertEqual(code, 409)
+                self.assertIn(word, reply)
+                text += reply
+            for secret in (TOKEN, "987654321"):
+                self.assertNotIn(secret, text)
+        finally:
+            server.desk.BOT_ENV, server.post_message = saved, post
+            chat.unlink(missing_ok=True)
+
+    def test_signal_message(self):
+        hold = {"direction": "SHORT", "entryDate": "2027-01-05", "stop": 24400.123, "heldDays": 2}
+        text = server.desk.signal_text({"markets": [{"market": "NIFTY", "date": "2027-01-07", "price": 24000.5, "action": "HOLD", "open": hold, "strike": 24000, "maxHold": 5},
+                                                   {"market": "BANKNIFTY", "date": "2027-01-07", "price": 57000, "action": "NONE", "open": None}],
+                                       "stats": {"trades": 1, "needed": 30, "optionNet": -1234.5}})
+        for part in ("PAPER SIGNAL", "Nifty (2027-01-07): hold", "Put 24000, bought 2027-01-05, day 2 of 5", "above 24400.12", "Bank Nifty (2027-01-07): no trade", "1 of 30"):
+            self.assertIn(part, text)
+        self.assertIsNone(server.desk.signal_text({"markets": [{}]}))
+        self.assertIsNone(server.desk.signal_text(None))
 
     def test_bad_token_format(self):
         for token in ("", "abc", "12:short", 5, TOKEN + "\nEVIL=1"):

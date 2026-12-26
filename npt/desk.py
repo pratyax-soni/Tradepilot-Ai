@@ -409,6 +409,34 @@ def swing(symbol, node, tsx):
     return start_job("backtest", "Testing %s..." % symbol, work)
 
 
+def notify(text):
+    """Set by the dashboard server: sends text to the owner's Telegram and returns one line about it, or None."""
+    return None
+
+
+def signal_text(signal):
+    """The paper signal as a short message."""
+    actions = {"WAITING": "waiting for the first new day", "NONE": "no trade", "HOLD": "hold", "CLOSE": "close the trade",
+               "BUY_CALL": "paper buy Call", "BUY_PUT": "paper buy Put"}
+    try:
+        lines = ["PAPER SIGNAL, not advice"]
+        for m in signal["markets"]:
+            name = "Nifty" if m["market"] == "NIFTY" else "Bank Nifty"
+            lines += ["", "%s (%s): %s" % (name, m["date"], actions.get(m["action"], m["action"])), "Index at 3:05 pm: %.2f" % m["price"]]
+            o = m.get("open")
+            if o:
+                call = o["direction"] == "LONG"
+                lines += ["%s %d, bought %s, day %d of %d" % ("Call" if call else "Put", m["strike"], o["entryDate"], o["heldDays"], m["maxHold"]),
+                          "Close if index is %s %.2f" % ("below" if call else "above", o["stop"])]
+        s = signal["stats"]
+        lines += ["", "Closed paper trades: %d of %d" % (s["trades"], s["needed"])]
+        if s["trades"]:
+            lines.append("Option estimate so far, 1 lot: Rs %d" % round(s["optionNet"]))
+        return "\n".join(lines + ["This strategy failed its past-data test. Do not use real money."])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def signal_state():
     try:
         return json.loads((TRADEPILOT / "data" / "swing_signal.json").read_text(encoding="utf-8"))
@@ -440,7 +468,9 @@ def signal_update(_body):
         if code or not report.is_file() or report.stat().st_mtime < started - 2:
             lines = job_state()["lines"]
             return False, "The signal could not be worked out: %s" % (lines[-1] if lines else "no output.")
-        return True, "Signal updated."
+        text = signal_text(signal_state())
+        sent = notify(text) if text else None
+        return True, "Signal updated." + (" " + sent if sent else "")
 
     return start_job("signal", "Getting the newest Nifty and Bank Nifty data...", work)
 

@@ -68,6 +68,8 @@ function renderSetup(status) {
   $("setupSummary").textContent = count === 5 ? "Bot is running and locked to you" : count + " of 5 done";
   $("loginBtn").disabled = status.signed_in || !status.cli;
   $("loginBtn").textContent = status.signed_in ? "Signed in" : "Sign in";
+  $("sTest").hidden = !status.signals_to_telegram;
+  $("signalWhere").textContent = status.signals_to_telegram ? "Each update is also sent to your Telegram." : "To get this on Telegram, open Telegram setup and press Use signal bot token.";
   $("tokenInput").placeholder = status.token_saved ? "Saved. Paste a new token to replace it" : "Paste bot token";
   $("botBtn").disabled = status.bot_running || !status.signed_in || !status.token_saved || !status.bun;
   $("botBtn").textContent = status.bot_running ? "Running" : "Start bot";
@@ -499,6 +501,7 @@ $("testForm").addEventListener("submit", async (event) => {
   await submit($("bRun"), "/api/backtest", { symbol: $("bSymbol").value }, "testMsg");
 });
 $("bSymbol").addEventListener("change", renderResult);
+$("sTest").addEventListener("click", (event) => submit(event.currentTarget, "/api/telegram/test", {}, "signalMsg"));
 $("sUpdate").addEventListener("click", (event) => submit(event.currentTarget, "/api/signal/update", {}, "signalMsg"));
 
 $("loginBtn").addEventListener("click", (event) => runAction(event.currentTarget, "/api/login", {}, "setupMsg"));

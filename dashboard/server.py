@@ -103,7 +103,7 @@ def token_saved():
 def verify_token(token):
     """(valid, username). valid is None when Telegram could not be reached."""
     req = urllib.request.Request("https://api.telegram.org/bot%s/getMe" % token,
-                                 headers={"User-Agent": "nse-paper-trader/1.0"})
+                                 headers={"User-Agent": "python-client/1.0"})
     try:
         with urllib.request.urlopen(req, timeout=12) as resp:
             doc = json.loads(resp.read().decode("utf-8"))
@@ -115,6 +115,46 @@ def verify_token(token):
         return (False, None) if code in (401, 404) else (None, None)
     except (urllib.error.URLError, OSError, ValueError):
         return None, None
+
+
+def telegram_chat():
+    """The owner's private chat with the bot, saved by the token import. Groups and channels are refused."""
+    try:
+        chat = (TELEGRAM_DIR / "signal_chat").read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return chat if re.fullmatch(r"\d{5,15}", chat) else None
+
+
+def post_message(token, chat, text):
+    """True when Telegram took the message, False when it refused, None when it could not be reached."""
+    req = urllib.request.Request("https://api.telegram.org/bot%s/sendMessage" % token,
+                                 data=json.dumps({"chat_id": chat, "text": text}).encode("utf-8"),
+                                 headers={"User-Agent": "python-client/1.0", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            return bool(json.loads(resp.read().decode("utf-8")).get("ok"))
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        return False
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+
+
+def send_telegram(text):
+    """(sent, one line for the page). Never mentions the token or the chat."""
+    chat = telegram_chat()
+    if not token_saved() or not chat:
+        return False, None
+    token = (TELEGRAM_DIR / ".env").read_text(encoding="utf-8").strip().split("=", 1)[1]
+    done = post_message(token, chat, text)
+    if done:
+        return True, "Sent to your Telegram."
+    return False, ("Telegram could not be reached, so no message was sent." if done is None else
+                   "Telegram refused the message. Open your bot in Telegram, press Start, then try again.")
+
+
+desk.notify = lambda text: send_telegram(text)[1]
 
 
 def save_token(token):
@@ -164,10 +204,10 @@ def system_status(force=False):
     with _lock:
         stamp, cached = _status_cache
         if cached and not force and time.time() - stamp < 15:
-            return dict(cached, token_saved=token_saved())
+            return dict(cached, token_saved=token_saved(), signals_to_telegram=token_saved() and bool(telegram_chat()))
     access = read_json(TELEGRAM_DIR / "access.json") or {}
     pending = access.get("pending")
-    out = {"cli": bool(claude_path()), "bun": bool(bun_path()), "signed_in": auth_state(), "token_saved": token_saved(),
+    out = {"signals_to_telegram": token_saved() and bool(telegram_chat()), "cli": bool(claude_path()), "bun": bool(bun_path()), "signed_in": auth_state(), "token_saved": token_saved(),
            "bot_running": bot_count() > 0, "policy": access.get("dmPolicy") or "pairing",
            "allowed_users": len(access.get("allowFrom") or []),
            "pending_pairings": len(pending) if isinstance(pending, dict) else 0}
@@ -312,10 +352,23 @@ def action_token(body):
 
 def action_token_import(_body):
     """Copies the bot token from the owner's old signal bot, with the same checks as a pasted one."""
-    token = (desk.bot_settings() or {}).get("TELEGRAM_BOT_TOKEN", "")
+    old = desk.bot_settings() or {}
+    token = old.get("TELEGRAM_BOT_TOKEN", "")
     if not token:
         return 404, {"ok": False, "message": "The signal bot has no Telegram token on this PC."}
-    return action_token({"token": token})
+    code, doc = action_token({"token": token})
+    chat = old.get("TELEGRAM_CHAT_ID", "")
+    if code == 200 and re.fullmatch(r"\d{5,15}", chat):
+        (TELEGRAM_DIR / "signal_chat").write_text(chat, encoding="utf-8")
+        doc["message"] += " Paper signals will come to your chat with it."
+    return code, doc
+
+
+def action_telegram_test(_body):
+    sent, message = send_telegram("Test message: the paper signal will come here.")
+    if sent:
+        return 200, {"ok": True, "message": message}
+    return 409, {"ok": False, "message": message or "Press Use signal bot token first."}
 
 
 def action_login(_body):
@@ -373,7 +426,7 @@ def action_scan(body):
     return 202, {"ok": True, "message": "Scan started."}
 
 
-ACTIONS = {"/api/token": action_token, "/api/token/import": action_token_import, "/api/login": action_login, "/api/bot/start": action_bot, "/api/scan": action_scan,
+ACTIONS = {"/api/token": action_token, "/api/token/import": action_token_import, "/api/telegram/test": action_telegram_test, "/api/login": action_login, "/api/bot/start": action_bot, "/api/scan": action_scan,
            "/api/paper/check": lambda body: desk.paper_check(JOURNAL, body),
            "/api/paper/open": lambda body: desk.paper_open(JOURNAL, body),
            "/api/paper/close": lambda body: desk.paper_close(JOURNAL, body),
