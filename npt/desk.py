@@ -282,6 +282,9 @@ def angel_fetch(body):
         if code == 0:
             return True, "Download finished. Now run the backtest."
         lines = job_state()["lines"]
+        if lines and "AB1007" in lines[-1]:
+            return False, ("Angel One says the client code or PIN is wrong. Press Change login and enter the current ones. "
+                           "Do not keep retrying: repeated wrong PINs can lock the account.")
         return False, "Download failed: %s" % (lines[-1] if lines else "no reply from Angel One.")
 
     return start_job("download", "Connecting to Angel One...", work)

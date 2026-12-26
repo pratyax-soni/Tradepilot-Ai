@@ -57,7 +57,7 @@ powershell -ExecutionPolicy Bypass -File tools\angel-fetch.ps1 -Symbols RELIANCE
 
 `py -3 tools\import_signalbot.py "E:\path\to\claude bot"` copies its 2 years of NIFTY, BANKNIFTY and SENSEX candles
 (as 5-minute bars) and its recorded option chains (`data/options/`). The bot's files are opened read-only.
-Index candles have no volume, so the Mode B strategy cannot be tested on them. One recorded day of option chains is
+Index candles have no volume, so the Mode B strategy cannot be tested on them. Four recorded days of option chains are
 far too little for Mode A.
 
 ## How the backtest avoids bias

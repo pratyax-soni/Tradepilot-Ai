@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Copies the market data the options signal bot collected into tradepilot/data. Standard library only.
 
-    py -3 tradepilot/tools/import_signalbot.py "E:/path/to/claude bot"
+    py -3 tradepilot/tools/import_signalbot.py "E:/path/to/claude bot" [RECORDING.db]
 
 It opens the bot's databases read-only and reads market data tables only (no settings, keys or chat IDs):
   data/history.db    1-minute index candles  -> data/<INDEX>_5m.csv (5-minute bars, volume left blank)
   data/signalbot.db  option chain snapshots  -> data/options/<INDEX>_chain.csv
+RECORDING.db is a newer copy of signalbot.db, such as the one kept in the bot's Docker volume.
 """
 import csv
 import sqlite3
@@ -44,7 +45,7 @@ def five_minute(rows):
     return bars
 
 
-def main(bot):
+def main(bot, recording=None):
     history = open_ro(bot / "data" / "history.db")
     (OUT / "options").mkdir(parents=True, exist_ok=True)
     for name in INDICES:
@@ -55,7 +56,7 @@ def main(bot):
             fh.writelines("%d,%.2f,%.2f,%.2f,%.2f,\n" % tuple(b) for b in bars)
         print("%s: %d five-minute bars" % (name, len(bars)))
     history.close()
-    live = open_ro(bot / "data" / "signalbot.db")
+    live = open_ro(recording or bot / "data" / "signalbot.db")
     for name in INDICES:
         rows = live.execute("SELECT %s FROM OptionChainSnapshot WHERE UnderlyingSymbol=? ORDER BY SnapshotTimestamp, StrikePrice"
                             % ", ".join(CHAIN), (name,)).fetchall()
@@ -68,6 +69,6 @@ def main(bot):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3):
         raise SystemExit(__doc__)
-    main(Path(sys.argv[1]))
+    main(*map(Path, sys.argv[1:]))
