@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { IDEAS, runIntraday, runNoiseArea, toSessions, type DaySession } from '../src/intraday'
+import { IDEAS, runIntraday, runNoiseArea, runOvernight, toSessions, type DaySession } from '../src/intraday'
 import { INDEX_COST_PCT } from '../src/swing'
 import { hhmm, istToUtcMs } from '../src/time'
 
@@ -79,6 +79,26 @@ describe('intraday ideas', () => {
     const f = (m: number) => 10_000 + (m - hhmm('09:15')) * 0.5
     const a = noise(f).trades[0]!, b = noise((m) => (m <= hhmm('09:45') ? f(m) : 9_500)).trades[0]!
     expect([b.direction, b.entry]).toEqual([a.direction, a.entry])
+  })
+
+  it('overnight: buys at 15:10, sells at 09:20 next session, and charges a weekend more', () => {
+    const base = sessions(() => 10_000)
+    const flat = Array.from({ length: 60 }, (_, i) => ({ ...base[i % 2]!, date: new Date(Date.UTC(2023, 0, 1 + i)).toISOString().slice(0, 10), close: 10_000 + (i % 2) * 40 }))
+    const gap = { ...sessions(() => 10_200)[25]!, date: '2023-03-02', close: 10_200 }
+    const [t] = runOvernight([...flat, gap], false, { ...M, tradeFrom: '2023-03-01' })
+    expect(t).toMatchObject({ entryDate: '2023-03-01', exitDate: '2023-03-02', exit: 10_200 })
+    expect(t!.entry).toBe(flat[59]!.bars.get(hhmm('15:10'))!.o)
+    const [later] = runOvernight([...flat, { ...gap, date: '2023-03-04' }], false, { ...M, tradeFrom: '2023-03-01' })
+    expect(later!.netPct).toBe(t!.netPct)
+    expect(later!.optionNet).toBeLessThan(t!.optionNet)
+  })
+
+  it('overnight: the uptrend version needs price above the previous 50 closes', () => {
+    const flat = Array.from({ length: 52 }, (_, i) => ({ ...sessions(() => 10_000)[25]!, date: new Date(Date.UTC(2023, 0, 1 + i)).toISOString().slice(0, 10) }))
+    const closes = (c: number) => flat.map((s, i) => ({ ...s, close: c + (i % 2) }))
+    expect(runOvernight(closes(9_900), true, M)).toHaveLength(1)
+    expect(runOvernight(closes(10_100), true, M)).toEqual([])
+    expect(runOvernight(closes(10_100), false, M)).toHaveLength(1)
   })
 
   it('drops short special sessions', () => {

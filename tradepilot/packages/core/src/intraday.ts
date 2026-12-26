@@ -108,6 +108,29 @@ export function runNoiseArea(sessions: readonly DaySession[], volume: ReadonlyMa
   return trades
 }
 
+const TREND_DAYS = 50
+
+/** Buys at 15:10 and sells at 09:20 next session (research/overnight-rules.md). */
+export function runOvernight(sessions: readonly DaySession[], onlyUptrend: boolean, m: Market): SwingTrade[] {
+  const trades: SwingTrade[] = []
+  for (let i = TREND_DAYS; i < sessions.length - 1; i++) {
+    const s = sessions[i]!
+    const next = sessions[i + 1]!
+    const last = s.bars.get(hhmm('15:05'))
+    const out = next.bars.get(hhmm('09:20'))
+    if ((m.tradeFrom && s.date < m.tradeFrom) || !last || !out) continue
+    if (onlyUptrend && last.c <= sessions.slice(i - TREND_DAYS, i).reduce((a, x) => a + x.close, 0) / TREND_DAYS) continue
+    const entry = s.bars.get(EXIT)!.o
+    const nights = (Date.parse(next.date) - Date.parse(s.date)) / 86_400_000
+    const option = optionEstimate({ direction: 'LONG', entry, exit: out.o, calendarDays: nights - 0.25, sigma: volatility(sessions, i), lot: m.lot, strikeStep: m.strikeStep, daysLeft: 7 })
+    trades.push({
+      market: m.market, direction: 'LONG', entryDate: s.date, exitDate: next.date, heldDays: 1, entry, exit: out.o, reason: 'TIME',
+      netPct: ((out.o - entry) * 100) / entry - INDEX_COST_PCT, optionPremium: option.premium, optionNet: option.net,
+    })
+  }
+  return trades
+}
+
 /** Traded volume keyed the way runNoiseArea reads it. */
 export function volumeByBar(candles: readonly Candle[]): Map<string, number> {
   return new Map(candles.map((c) => { const t = ist(c.t); return [`${t.date} ${t.minute}`, c.v ?? 0] }))
