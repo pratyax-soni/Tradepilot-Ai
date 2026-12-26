@@ -340,7 +340,7 @@ function renderDesk(desk, account) {
   if (job.running) jobTimer = setTimeout(refresh, 2000);
 
   const select = $("bSymbol");
-  const labels = desk.files.map((f) => `${f.symbol}: ${f.from} to ${f.to}, ${f.days} days`);
+  const labels = desk.files.map((f) => `${f.symbol}: ${f.from} to ${f.to}, ${f.days} days${f.volume ? "" : " (index, cannot be tested)"}`);
   if (select.dataset.shown !== labels.join("|")) {
     const chosen = select.value;
     select.replaceChildren(...desk.files.map((f, i) => {

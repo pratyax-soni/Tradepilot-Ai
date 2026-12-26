@@ -266,7 +266,7 @@ def describe(path):
     stamp = (stat.st_mtime_ns, stat.st_size)
     if _file_cache.get(path, (None,))[0] == stamp:
         return _file_cache[path][1]
-    days = {}
+    days, volume = {}, False
     with open(path, encoding="utf-8") as fh:
         next(fh, None)
         for line in fh:
@@ -277,10 +277,11 @@ def describe(path):
                 continue
             day = (when.astimezone(timezone.utc) + timedelta(minutes=330)).date().isoformat()
             days[day] = days.get(day, 0) + 1
+            volume = volume or line.rstrip().rsplit(",", 1)[-1] not in ("", "0")
     counts = sorted(days.values())
     out = {"symbol": path.name[:-len("_5m.csv")], "from": min(days, default=None), "to": max(days, default=None), "days": len(days),
            "months": len({d[:7] for d in days}), "bars": counts[len(counts) // 2] if counts else 0,
-           "saved": datetime.fromtimestamp(stat.st_mtime).strftime("%d %b, %H:%M")}
+           "saved": datetime.fromtimestamp(stat.st_mtime).strftime("%d %b, %H:%M"), "volume": volume}
     _file_cache[path] = (stamp, out)
     return out
 
@@ -316,6 +317,8 @@ def backtest(body):
     path = TRADEPILOT / "data" / ("%s_5m.csv" % symbol)
     if not path.is_file():
         return bad("There is no downloaded data for %s." % symbol, 404)
+    if not describe(path)["volume"]:
+        return bad("%s data has no traded volume, and this strategy needs it. Choose a stock." % symbol, 409)
     node = shutil.which("node")
     tsx = TRADEPILOT / "node_modules" / "tsx" / "dist" / "cli.mjs"
     if not node or not tsx.is_file():

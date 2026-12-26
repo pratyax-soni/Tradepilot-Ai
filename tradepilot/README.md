@@ -53,6 +53,13 @@ powershell -ExecutionPolicy Bypass -File tools\angel-fetch.ps1 -Symbols RELIANCE
 - `NIFTY` works too (token from the instrument master), but index candles have no volume, so the volume
   trigger reports `DATA_MISSING_VOLUME`.
 
+## Data from the options signal bot
+
+`py -3 tools\import_signalbot.py "E:\path\to\claude bot"` copies its 2 years of NIFTY, BANKNIFTY and SENSEX candles
+(as 5-minute bars) and its recorded option chains (`data/options/`). The bot's files are opened read-only.
+Index candles have no volume, so the Mode B strategy cannot be tested on them. One recorded day of option chains is
+far too little for Mode A.
+
 ## How the backtest avoids bias
 
 - Indicators at bar *i* use bars up to *i* only (tested by appending future bars).

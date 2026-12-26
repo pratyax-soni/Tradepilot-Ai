@@ -213,6 +213,19 @@ class Dashboard(unittest.TestCase):
         finally:
             desk.TRADEPILOT, desk.angel_script = saved
 
+    def test_index_data_without_volume_is_refused(self):
+        desk, saved = server.desk, server.desk.TRADEPILOT
+        desk.TRADEPILOT = Path(self.tmp.name) / "novol"
+        (desk.TRADEPILOT / "data").mkdir(parents=True)
+        (desk.TRADEPILOT / "data" / "NIFTY_5m.csv").write_text("time,open,high,low,close,volume\n1790048700,1,2,1,2,\n", encoding="utf-8")
+        try:
+            code, _, text = self.call("POST", "/api/backtest", {"symbol": "NIFTY"})
+            self.assertEqual(code, 409)
+            self.assertIn("volume", text)
+            self.assertFalse(desk.candle_files()[0]["volume"])
+        finally:
+            desk.TRADEPILOT = saved
+
     def test_backtest_needs_known_data(self):
         for name, code in (("../x", 400), ("NOSUCHDATA", 404), (None, 400)):
             self.assertEqual(self.call("POST", "/api/backtest", {"symbol": name})[0], code)
