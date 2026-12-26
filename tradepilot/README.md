@@ -28,6 +28,7 @@ npm test
 npm run typecheck
 npm run backtest -- --mode B --symbol RELIANCE --csv data/RELIANCE_5m.csv --tick 10 --bars 72 --train 6 --test 1 --json data/report.json
 npm run backtest -- --mode A
+npm run swing
 ```
 
 CSV columns: `time,open,high,low,close,volume`; `time` is epoch seconds or ISO-8601 with an offset (times without a
@@ -37,6 +38,12 @@ day's close. `--bars` is a full session's bar count (75 for NSE 5-minute data; Y
 
 Worker: `cd apps/worker` then `npx wrangler dev`. D1 (later phases):
 `npx wrangler d1 create tradepilot` then `npx wrangler d1 migrations apply tradepilot --local`.
+
+## Swing test on the Nifty and Bank Nifty index
+
+`npm run swing` runs the multi-day test whose rules were fixed in `research/swing-v1-rules.md` before its first run. It
+needs 60 months of `NIFTY` and `BANKNIFTY`. Data from 2025 on stays sealed; `npm run swing -- --sealed` opens it once, and
+only if the build period passes. Option figures are Black-Scholes estimates, not market prices.
 
 ## Getting 24 months of data from Angel One
 

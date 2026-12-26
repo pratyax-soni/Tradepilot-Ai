@@ -7,8 +7,10 @@ close to, option charges. This test uses fewer trades with a larger target.
 
 ## Data
 
-- Bank Nifty: `BANKNIFTY_5m.csv` (index). Nifty: `NIFTYBEES_5m.csv`, prices x 88.7, because the Nifty index file starts
-  only in July 2024. 88.7 is the median index/ETF ratio in the overlap; it ranged from 87.4 to 90.1.
+- Nifty: `NIFTY_5m.csv`. Bank Nifty: `BANKNIFTY_5m.csv`. Both are the index itself, and both files must start by
+  31 Jan 2022 and reach December 2026; the test refuses to run otherwise.
+- **Changed on 26 Dec 2026, before any swing run on market data:** the first version of this file used the NIFTYBEES ETF
+  x 88.7 for Nifty. The owner asked for the index. Nothing else changed.
 - **Build period:** start of data to 31 Dec 2024. **Sealed period:** 1 Jan 2025 onward.
 - The sealed period is opened **once**, and only if the build period passes. If the build period fails, it stays sealed.
 - Known limit: the *intraday* strategy's 2025-26 results were already seen. No swing result from those years was.
