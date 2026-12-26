@@ -27,6 +27,8 @@ CLIENT_RE = re.compile(r"^[A-Z0-9]{4,20}$")
 KEY_RE = re.compile(r"^[A-Za-z0-9_-]{4,64}$")
 PIN_RE = re.compile(r"^\d{4,6}$")
 SEED_RE = re.compile(r"^[A-Z2-7]{16,128}$")
+# The index has no traded volume, so it gets the multi-day swing test instead of the opening-range strategy.
+SWING = ("NIFTY", "BANKNIFTY")
 SEGMENTS = ("option", "intraday", "delivery")
 MAX_SYMBOLS = 10
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -371,6 +373,33 @@ def report_of(symbol):
         return None
 
 
+def swing_report_of(symbol):
+    path = TRADEPILOT / "data" / "swing_report.json"
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        m = doc["markets"][symbol]
+        return {"symbol": symbol, "kind": "swing", "at": datetime.fromtimestamp(path.stat().st_mtime).strftime("%d %b, %H:%M"),
+                "from": m["from"], "to": m["to"], "trades": m["trades"], "lot": m["lot"], "option_net": m["optionNet"], "index_pct": m["totalPct"],
+                "win_rate": m["optionWinPct"], "cost": m["cost"], "worst": m["worst"], "fall": m["fall"], "years": m["years"],
+                "passed": bool(doc["pass"]), "reasons": doc["fails"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def swing(symbol, node, tsx):
+    """Runs research/swing-v1-rules.md on its build period only. The sealed period is never opened from here."""
+    def work():
+        report = TRADEPILOT / "data" / "swing_report.json"
+        started = time.time()
+        code = stream([node, str(tsx), "packages/core/src/cli/swing.ts", "--json", "data/swing_report.json"], "", 300)
+        if code or not report.is_file() or report.stat().st_mtime < started - 2:
+            lines = job_state()["lines"]
+            return False, "Test failed: %s" % (lines[-1] if lines else "no output.")
+        return True, "Swing test finished for %s." % symbol
+
+    return start_job("backtest", "Testing %s..." % symbol, work)
+
+
 def backtest(body):
     try:
         symbol = symbol_of(body.get("symbol"))
@@ -379,12 +408,14 @@ def backtest(body):
     path = TRADEPILOT / "data" / ("%s_5m.csv" % symbol)
     if not path.is_file():
         return bad("There is no downloaded data for %s." % symbol, 404)
-    if not describe(path)["volume"]:
-        return bad("%s data has no traded volume, and this strategy needs it. Choose a stock." % symbol, 409)
+    if symbol not in SWING and not describe(path)["volume"]:
+        return bad("%s is an index with no traded volume, and this strategy needs it. Choose NIFTY, BANKNIFTY or a stock." % symbol, 409)
     node = shutil.which("node")
     tsx = TRADEPILOT / "node_modules" / "tsx" / "dist" / "cli.mjs"
     if not node or not tsx.is_file():
         return bad("Run npm install in the tradepilot folder first.", 409)
+    if symbol in SWING:
+        return swing(symbol, node, tsx)
 
     def work():
         info = describe(path)
@@ -406,5 +437,5 @@ def backtest(body):
 def desk_state():
     files = candle_files()
     return {"angel_saved": angel_saved(), "angel_auto": angel_auto(), "bot_login": BOT_ENV.is_file(), "job": job_state(), "files": files,
-            "reports": [r for r in (report_of(f["symbol"]) for f in files) if r],
+            "reports": [r for r in (swing_report_of(f["symbol"]) if f["symbol"] in SWING else report_of(f["symbol"]) for f in files) if r],
             "lots": load_config()["lot_sizes"]}

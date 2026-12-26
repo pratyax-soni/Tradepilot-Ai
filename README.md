@@ -39,7 +39,8 @@ On this PC it has forms for all of it:
   the PIN and 6-digit code at each download instead; those are never stored.
   "Use signal bot login" copies the login from the signal bot's `.env` (key, client code, PIN and TOTP setup key),
   stored the same encrypted way, so later downloads need no typing.
-- **Strategy backtest**: test the strategy on the downloaded data. The price tick comes from Angel One's
+- **Strategy backtest**: test the strategy on the downloaded data. `NIFTY` and `BANKNIFTY` run the multi-day swing test
+  (`tradepilot/research/swing-v1-rules.md`) on 2022-2024 instead, because an index has no volume. The price tick comes from Angel One's
   instrument list, and the train period is 6 months, or 1 month when there is less than 8 months of data.
 
 The online copy does not show these forms and cannot run them.

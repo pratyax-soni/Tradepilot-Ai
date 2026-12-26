@@ -342,7 +342,7 @@ function renderDesk(desk, account) {
   if (job.running) jobTimer = setTimeout(refresh, 2000);
 
   const select = $("bSymbol");
-  const labels = desk.files.map((f) => `${f.symbol}: ${f.from} to ${f.to}, ${f.days} days${f.volume ? "" : " (index, cannot be tested)"}`);
+  const labels = desk.files.map((f) => `${f.symbol}: ${f.from} to ${f.to}, ${f.days} days${f.symbol === "NIFTY" || f.symbol === "BANKNIFTY" ? " (index, swing test)" : f.volume ? "" : " (index, cannot be tested)"}`);
   if (select.dataset.shown !== labels.join("|")) {
     const chosen = select.value;
     select.replaceChildren(...desk.files.map((f, i) => {
@@ -363,9 +363,26 @@ function lotLabel() {
   $("tLotsLabel").textContent = lot > 1 ? `Lots (1 lot = ${lot})` : "Number of shares";
 }
 
+function renderSwing(report) {
+  const list = el("dl", "kv");
+  [["Option estimate, 1 lot", signed(report.option_net)], ["Trades", report.trades], ["Winning trades", report.win_rate.toFixed(1) + "%"],
+    ["Cost of 1 lot, highest", money(report.cost)], ["Worst trade", signed(report.worst)], ["Biggest fall", money(report.fall)],
+    ...report.years.map((y) => [y.year, signed(y.optionNet)])].forEach(([key, text]) => {
+    const item = el("div");
+    item.append(el("dt", "", key), el("dd", "", text));
+    list.append(item);
+  });
+  $("testResult").replaceChildren(
+    el("p", "message " + (report.passed ? "ok" : "error"), report.passed ? "Passed the 2022-2024 test. Good enough for paper trading only." : "Strategy failed the 2022-2024 test, judged on Nifty and Bank Nifty together."),
+    list,
+    el("p", "small note", (report.passed ? "" : "Why: " + report.reasons.join("; ") + ". ") + "Rupee figures use calculated option prices after charges, not market prices."),
+    el("p", "muted small", `Multi-day swing test on the index. Data ${report.from} to ${report.to}; later data is kept closed. Tested ${report.at}.`));
+}
+
 function renderResult() {
   const report = (renderDesk.reports || []).find((r) => r.symbol === $("bSymbol").value);
-  if (!report) { $("testResult").replaceChildren(el("p", "muted small", "No result for this stock yet.")); return; }
+  if (!report) { $("testResult").replaceChildren(el("p", "muted small", "No result for this data yet.")); return; }
+  if (report.kind === "swing") return renderSwing(report);
   const list = el("dl", "kv");
   [["Net result", signed(report.net)], ["Charges paid", money(report.charges)], ["Trades", report.trades],
     ["Win rate", report.win_rate === null ? "-" : report.win_rate.toFixed(1) + "%"],

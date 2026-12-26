@@ -1,9 +1,10 @@
 /**
  * Swing test v1 (research/swing-v1-rules.md).
  *   npm run swing               build period only; bars from 2025 on are dropped before anything is computed
+ *   npm run swing -- --json F  also writes the build-period result for the dashboard
  *   npm run swing -- --sealed   opens 2025 onward; refuses unless the build period passes
  */
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { parseCsvCandles } from '../data/candles'
 import { runSwing, swingStats, toDays, VERSIONS, type SwingTrade } from '../swing'
 
@@ -18,16 +19,21 @@ function line(label: string, trades: readonly SwingTrade[]): void {
   console.log(`  ${label.padEnd(18)} n ${String(s.trades).padStart(3)}  win ${s.winPct.toFixed(1)}%  avg ${s.avgPct.toFixed(3)}%  total ${s.totalPct.toFixed(1)}%  PF ${s.profitFactor.toFixed(2)}  t ${s.t.toFixed(2)}  | option est. Rs ${s.optionNet.toFixed(0)} (win ${s.optionWinPct.toFixed(1)}%)`)
 }
 
+function oneLot(trades: readonly SwingTrade[], lot: number): { cost: number; worst: number; fall: number } | null {
+  if (!trades.length) return null
+  let sum = 0, peak = 0, fall = 0
+  for (const t of trades) { sum += t.optionNet; peak = Math.max(peak, sum); fall = Math.max(fall, peak - sum) }
+  return { cost: Math.max(...trades.map((t) => t.optionPremium)) * lot, worst: Math.min(...trades.map((t) => t.optionNet)), fall }
+}
+
 function detail(trades: readonly SwingTrade[]): void {
   line('BOTH', trades)
   for (const m of MARKETS) line(m.market, trades.filter((t) => t.market === m.market))
   for (const y of [...new Set(trades.map((t) => t.entryDate.slice(0, 4)))].sort()) line(y, trades.filter((t) => t.entryDate.startsWith(y)))
   for (const d of ['LONG', 'SHORT']) line(d, trades.filter((t) => t.direction === d))
   for (const m of MARKETS) {
-    const o = trades.filter((t) => t.market === m.market)
-    let sum = 0, peak = 0, fall = 0
-    for (const t of o) { sum += t.optionNet; peak = Math.max(peak, sum); fall = Math.max(fall, peak - sum) }
-    if (o.length) console.log(`  ${m.market} 1 lot est.: costs up to Rs ${(Math.max(...o.map((t) => t.optionPremium)) * m.lot).toFixed(0)}, worst trade Rs ${Math.min(...o.map((t) => t.optionNet)).toFixed(0)}, deepest fall Rs ${fall.toFixed(0)}`)
+    const o = oneLot(trades.filter((t) => t.market === m.market), m.lot)
+    if (o) console.log(`  ${m.market} 1 lot est.: costs up to Rs ${o.cost.toFixed(0)}, worst trade Rs ${o.worst.toFixed(0)}, deepest fall Rs ${o.fall.toFixed(0)}`)
   }
 }
 
@@ -55,6 +61,17 @@ const fails = [
   each.some((e) => e.totalPct <= 0) && 'a market lost after index costs', each.some((e) => e.optionNet <= 0) && 'option estimate not positive in each market',
 ].filter(Boolean)
 console.log(`BUILD PERIOD: ${fails.length ? `FAIL (${fails.join('; ')})` : 'PASS'}`)
+
+const jsonAt = process.argv.indexOf('--json')
+if (jsonAt > 0) {
+  const markets = Object.fromEntries(MARKETS.map((m) => {
+    const own = best.trades.filter((t) => t.market === m.market)
+    const days = build.find((b) => b.market === m.market)!.days
+    const years = [...new Set(own.map((t) => t.entryDate.slice(0, 4)))].sort().map((y) => ({ year: y, optionNet: swingStats(own.filter((t) => t.entryDate.startsWith(y))).optionNet }))
+    return [m.market, { from: days[0]!.date, to: days[days.length - 1]!.date, lot: m.lot, ...swingStats(own), ...oneLot(own, m.lot), years }]
+  }))
+  writeFileSync(process.argv[jsonAt + 1]!, JSON.stringify({ pass: !fails.length, fails, markets }, null, 2))
+}
 
 if (sealed && fails.length) {
   console.log('The sealed period stays closed: the build period did not pass.')

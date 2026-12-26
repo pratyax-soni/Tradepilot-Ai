@@ -243,12 +243,34 @@ class Dashboard(unittest.TestCase):
         desk, saved = server.desk, server.desk.TRADEPILOT
         desk.TRADEPILOT = Path(self.tmp.name) / "novol"
         (desk.TRADEPILOT / "data").mkdir(parents=True)
-        (desk.TRADEPILOT / "data" / "NIFTY_5m.csv").write_text("time,open,high,low,close,volume\n1790048700,1,2,1,2,\n", encoding="utf-8")
+        (desk.TRADEPILOT / "data" / "SENSEX_5m.csv").write_text("time,open,high,low,close,volume\n1790048700,1,2,1,2,\n", encoding="utf-8")
         try:
-            code, _, text = self.call("POST", "/api/backtest", {"symbol": "NIFTY"})
+            code, _, text = self.call("POST", "/api/backtest", {"symbol": "SENSEX"})
             self.assertEqual(code, 409)
             self.assertIn("volume", text)
             self.assertFalse(desk.candle_files()[0]["volume"])
+        finally:
+            desk.TRADEPILOT = saved
+
+    def test_index_gets_the_swing_test(self):
+        desk, saved = server.desk, server.desk.TRADEPILOT
+        root = desk.TRADEPILOT = Path(self.tmp.name) / "swing"
+        (root / "data").mkdir(parents=True)
+        cli = root / "node_modules" / "tsx" / "dist" / "cli.mjs"
+        cli.parent.mkdir(parents=True)
+        market = {"from": "2021-12-27", "to": "2024-12-31", "lot": 30, "trades": 73, "optionNet": -40142.4, "totalPct": 6.0,
+                  "optionWinPct": 41.1, "cost": 87760, "worst": -39769, "fall": 186932, "years": [{"year": "2024", "optionNet": -5}]}
+        doc = json.dumps({"pass": False, "fails": ["t below 1.5"], "markets": {"BANKNIFTY": market}})
+        cli.write_text("import { writeFileSync } from 'node:fs'\nconst a = process.argv.slice(2)\nconsole.log(a.join(' '))\n"
+                       "writeFileSync(a[a.indexOf('--json') + 1], %s)\n" % json.dumps(doc), encoding="utf-8")
+        (root / "data" / "BANKNIFTY_5m.csv").write_text("time,open,high,low,close,volume\n1790048700,1,2,1,2,\n", encoding="utf-8")
+        try:
+            self.assertEqual(self.call("POST", "/api/backtest", {"symbol": "BANKNIFTY"})[0], 202)
+            job = self.wait_job()
+            self.assertTrue(job["ok"], job)
+            self.assertEqual(job["lines"], ["packages/core/src/cli/swing.ts --json data/swing_report.json"])  # never --sealed
+            report = json.loads(self.call("GET", "/api/state")[2])["desk"]["reports"][0]
+            self.assertEqual((report["kind"], report["passed"], report["option_net"], report["reasons"]), ("swing", False, -40142.4, ["t below 1.5"]))
         finally:
             desk.TRADEPILOT = saved
 
