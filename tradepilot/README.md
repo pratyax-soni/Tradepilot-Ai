@@ -47,7 +47,8 @@ needs 60 months of `NIFTY` and `BANKNIFTY`. Data from 2025 on stays sealed; `npm
 only if the build period passes. Option figures are Black-Scholes estimates, not market prices.
 
 `npm run intraday` does the same for five intraday ideas (`research/intraday-v1-rules.md`), and `npm run intraday -- --noise`
-for the published Noise Area strategy (`research/noise-area-rules.md`). All of these tests failed; see the
+for the published Noise Area strategy (`research/noise-area-rules.md`), and `-- --night` for holding overnight
+(`research/overnight-rules.md`). All of these tests failed; see the
 `-result.md` files in `research/`.
 
 ## Getting 24 months of data from Angel One
