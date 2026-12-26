@@ -35,7 +35,9 @@ On this PC it has forms for all of it:
 
 - **New paper trade**: check a trade against the rules, open it, and close it.
 - **Angel One data**: save the SmartAPI key, then download candles with your PIN and TOTP. "Where do I find these?"
-  explains each one. The key is stored encrypted for your Windows account; the PIN and TOTP are never stored.
+  explains each one. The key is stored encrypted for your Windows account; a PIN and TOTP you type are never stored.
+  "Use signal bot login" copies the login from the signal bot's `.env` (key, client code, PIN and TOTP setup key),
+  stored the same encrypted way, so later downloads need no typing.
 - **Strategy backtest**: test the strategy on the downloaded data. The price tick comes from Angel One's
   instrument list, and the train period is 6 months, or 1 month when there is less than 8 months of data.
 

@@ -13,12 +13,15 @@ import subprocess
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from . import ROOT, load_config
 from .journal import Journal
 from .risk import Idea, check
 
 TRADEPILOT = ROOT / "tradepilot"
+# The options signal bot this PC already has, next to the Project folder. Its login is read only when asked.
+BOT_ENV = Path(os.environ.get("NPT_BOT_ENV") or ROOT.parent.parent / "claude bot" / ".env")
 SYMBOL_RE = re.compile(r"^[A-Z0-9&-]{1,20}$")
 CLIENT_RE = re.compile(r"^[A-Z0-9]{4,20}$")
 KEY_RE = re.compile(r"^[A-Za-z0-9_-]{4,64}$")
@@ -204,6 +207,43 @@ def angel_saved():
     return (TRADEPILOT / ".angel.local").exists()
 
 
+def angel_auto():
+    """True when the PIN and TOTP setup key are saved too, so a download needs no typing."""
+    try:
+        doc = json.loads((TRADEPILOT / ".angel.local").read_text(encoding="utf-8"))
+        return bool(doc.get("pin") and doc.get("seed"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def save_login(doc):
+    done = subprocess.run(angel_script("save"), input=json.dumps(doc), capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", timeout=40, cwd=str(TRADEPILOT), env=child_env(), creationflags=NO_WINDOW)
+    return done.returncode == 0 and angel_saved()
+
+
+def angel_import(_body):
+    """Copies the login from the signal bot's .env into this project's encrypted store. Values are never returned."""
+    try:
+        lines = BOT_ENV.read_text(encoding="utf-8-sig").splitlines()
+    except OSError:
+        return bad("The signal bot's login was not found on this PC.", 404)
+    found = {}
+    for line in lines:
+        name, _, value = line.strip().partition("=")
+        found[name.strip()] = value.strip().strip("\"'")
+    doc = {"key": found.get("SMARTAPI_API_KEY", ""), "client": found.get("SMARTAPI_CLIENT_CODE", "").upper(),
+           "pin": found.get("SMARTAPI_PIN", ""), "seed": re.sub(r"[\s=-]", "", found.get("SMARTAPI_TOTP_SECRET", "")).upper()}
+    rules = (("key", KEY_RE, "API key"), ("client", CLIENT_RE, "client code"), ("pin", re.compile(r"^\d{4,6}$"), "PIN"),
+             ("seed", re.compile(r"^[A-Z2-7]{16,}$"), "TOTP setup key"))
+    wrong = [label for name, rule, label in rules if not rule.match(doc[name])]
+    if wrong:
+        return bad("The signal bot has no usable %s. Nothing was saved." % ", ".join(wrong), 409)
+    if not save_login(doc):
+        return bad("The login could not be saved on this PC.", 500)
+    return 200, {"ok": True, "message": "Login copied from the signal bot, encrypted for your Windows account. Now press Download data."}
+
+
 def angel_save(body):
     key, client = body.get("key"), body.get("client")
     key = key.strip() if isinstance(key, str) else ""
@@ -212,9 +252,7 @@ def angel_save(body):
         return bad("That does not look like a SmartAPI key. Nothing was saved.")
     if not CLIENT_RE.match(client):
         return bad("That does not look like an Angel One client code. Nothing was saved.")
-    done = subprocess.run(angel_script("save"), input=json.dumps({"key": key, "client": client}), capture_output=True, text=True,
-                          encoding="utf-8", errors="replace", timeout=40, cwd=str(TRADEPILOT), env=child_env(), creationflags=NO_WINDOW)
-    if done.returncode or not angel_saved():
+    if not save_login({"key": key, "client": client}):
         return bad("The key could not be saved on this PC.", 500)
     return 200, {"ok": True, "message": "Saved, encrypted for your Windows account."}
 
@@ -223,9 +261,12 @@ def angel_fetch(body):
     if not angel_saved():
         return bad("Save the API key and client code first.", 409)
     pin, totp, names = body.get("pin"), body.get("totp"), body.get("symbols")
-    if not isinstance(pin, str) or not re.fullmatch(r"\d{4,6}", pin):
+    auto = pin in (None, "") and totp in (None, "") and angel_auto()
+    if auto:
+        pin = totp = ""
+    elif not isinstance(pin, str) or not re.fullmatch(r"\d{4,6}", pin):
         return bad("The PIN is the 4 to 6 digit number you use to log in to Angel One.")
-    if not isinstance(totp, str) or not re.fullmatch(r"\d{6}", totp):
+    if not auto and (not isinstance(totp, str) or not re.fullmatch(r"\d{6}", totp)):
         return bad("The TOTP is the 6-digit code showing in your authenticator app now.")
     try:
         months = whole(body, "months", "Months", 60)
@@ -237,7 +278,7 @@ def angel_fetch(body):
 
     def work():
         cmd = angel_script("fetch") + ["-Symbols", ",".join(symbols), "-Months", str(months)]
-        code = stream(cmd, json.dumps({"pin": pin, "totp": totp}), 1800, (pin + totp, totp))
+        code = stream(cmd, json.dumps({"pin": pin, "totp": totp}), 1800, (totp,))
         if code == 0:
             return True, "Download finished. Now run the backtest."
         lines = job_state()["lines"]
@@ -343,6 +384,6 @@ def backtest(body):
 
 def desk_state():
     files = candle_files()
-    return {"angel_saved": angel_saved(), "job": job_state(), "files": files,
+    return {"angel_saved": angel_saved(), "angel_auto": angel_auto(), "bot_login": BOT_ENV.is_file(), "job": job_state(), "files": files,
             "reports": [r for r in (report_of(f["symbol"]) for f in files) if r],
             "lots": load_config()["lot_sizes"]}

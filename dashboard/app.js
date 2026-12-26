@@ -325,11 +325,13 @@ function renderDesk(desk, account) {
   }
 
   const saved = desk.angel_saved;
-  $("angelState").textContent = saved ? "Key saved" : "To do";
+  $("angelState").textContent = saved ? (desk.angel_auto ? "Login saved" : "Key saved") : "To do";
   $("angelState").className = "badge " + (saved ? "done" : "todo");
   $("keyForm").hidden = saved && !changingKey;
   $("fetchForm").hidden = !saved || changingKey;
   $("aCancel").hidden = !saved;
+  $("aImport").hidden = !desk.bot_login;
+  $("aPinBox").hidden = $("aTotpBox").hidden = desk.angel_auto;
 
   const job = desk.job;
   const target = job.kind === "download" ? "angelMsg" : job.kind === "backtest" ? "testMsg" : null;
@@ -422,6 +424,10 @@ $("keyForm").addEventListener("submit", async (event) => {
   $("aKey").value = "";
   const result = await submit($("aSave"), "/api/angel/save", body, "angelMsg");
   if (result.ok) { changingKey = false; $("aClient").value = ""; await refresh(); }
+});
+$("aImport").addEventListener("click", async (event) => {
+  const result = await submit(event.currentTarget, "/api/angel/import", {}, "angelMsg");
+  if (result.ok) { changingKey = false; await refresh(); }
 });
 $("aChange").addEventListener("click", () => { changingKey = true; refresh(); });
 $("aCancel").addEventListener("click", () => { changingKey = false; $("aKey").value = ""; refresh(); });

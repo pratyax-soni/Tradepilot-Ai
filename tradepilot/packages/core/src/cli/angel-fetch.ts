@@ -8,7 +8,7 @@
 import { mkdirSync, readFileSync, writeFileSync, existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { auditCandles } from '../data/candles'
-import { AngelError, candlesToCsv, downloadCandles, findNseToken, INSTRUMENT_MASTER_URL, login, logout } from '../data/angel'
+import { AngelError, candlesToCsv, downloadCandles, findNseToken, INSTRUMENT_MASTER_URL, login, logout, totpCode } from '../data/angel'
 
 function arg(name: string, argv: string[]): string | undefined {
   const i = argv.indexOf(`--${name}`)
@@ -38,7 +38,8 @@ export async function main(argv: string[]): Promise<number> {
   const months = Number(arg('months', argv) ?? 26)
   const outDir = arg('out', argv) ?? 'data'
   if (!Number.isInteger(months) || months < 1 || months > 120) throw new Error('--months must be 1..120')
-  const creds = { apiKey: need('ANGEL_API_KEY'), clientCode: need('ANGEL_CLIENT_CODE'), pin: need('ANGEL_PIN'), totp: need('ANGEL_TOTP') }
+  const seed = process.env.ANGEL_TOTP_SEED
+  const creds = { apiKey: need('ANGEL_API_KEY'), clientCode: need('ANGEL_CLIENT_CODE'), pin: need('ANGEL_PIN'), totp: seed ? await totpCode(seed, Date.now()) : need('ANGEL_TOTP') }
   mkdirSync(outDir, { recursive: true })
   const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10)
   const from = new Date(Date.parse(`${today}T00:00:00Z`))

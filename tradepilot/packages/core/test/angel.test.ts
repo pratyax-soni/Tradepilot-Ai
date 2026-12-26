@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AngelError, candlesToCsv, chunkDates, downloadCandles, findNseToken, login, parseCsvCandles, type Fetch } from '../src'
+import { AngelError, candlesToCsv, chunkDates, downloadCandles, findNseToken, login, parseCsvCandles, totpCode, type Fetch } from '../src'
 
 const creds = { apiKey: 'test-api-key', clientCode: 'A123456', pin: '1234', totp: '123456' }
 
@@ -23,6 +23,15 @@ describe('SmartAPI client (mocked, no network)', () => {
     expect(calls[0]!.body).toEqual({ clientcode: 'A123456', password: '1234', totp: '123456' })
     expect(calls[0]!.headers['X-PrivateKey']).toBe('test-api-key')
     expect(calls[0]!.headers.Authorization).toBeUndefined()
+  })
+  it('makes TOTP codes that match RFC 6238', async () => {
+    const seed = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ' // the RFC's published test key
+    expect(await totpCode(seed, 59_000)).toBe('287082')
+    expect(await totpCode(seed.toLowerCase(), 1_111_111_109_000)).toBe('081804')
+    expect(await totpCode(seed, 20_000_000_000_000)).toBe('353130')
+    const err = await totpCode('NOT-A-KEY-1890', 0).catch((e) => e)
+    expect(err).toBeInstanceOf(AngelError)
+    expect(err.message).not.toContain('1890')
   })
   it('reports login failures without echoing secrets', async () => {
     const { f } = fakeFetch(() => ({ success: false, message: 'Invalid totp', errorCode: 'AB1050', data: '' }))

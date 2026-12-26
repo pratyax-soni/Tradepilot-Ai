@@ -8,6 +8,8 @@
 #
 # -FromDashboard is for the local dashboard (npt/desk.py), which sends what you typed as one JSON line on
 # standard input instead of prompts: "save" takes key and client, "fetch" takes pin and totp.
+# "save" may also take pin and seed (the TOTP setup key), which the owner can import from the signal bot. Both are
+# then stored encrypted like the key, and a "fetch" without a pin uses them.
 param(
     [string]$Symbols = 'RELIANCE,HDFCBANK,ICICIBANK',
     [int]$Months = 26,
@@ -24,9 +26,19 @@ function Read-Hidden([string]$prompt) {
     try { return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
 }
 
-function Save-Login([string]$client, [Security.SecureString]$key) {
+function Read-Saved([string]$text) {
+    if (-not $text) { return '' }
+    $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR((ConvertTo-SecureString $text))
+    try { return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
+}
+
+function Save-Login([string]$client, [Security.SecureString]$key, [string]$pin = '', [string]$seed = '') {
     if ($client -notmatch '^[A-Z0-9]{4,20}$') { throw 'That does not look like an Angel One client code.' }
     $doc = [ordered]@{ client = $client; key = (ConvertFrom-SecureString $key) }
+    if ($pin -and $seed) {
+        $doc.pin = ConvertFrom-SecureString (ConvertTo-SecureString $pin -AsPlainText -Force)
+        $doc.seed = ConvertFrom-SecureString (ConvertTo-SecureString $seed -AsPlainText -Force)
+    }
     [IO.File]::WriteAllText($store, ($doc | ConvertTo-Json), (New-Object System.Text.UTF8Encoding $false))
     icacls $store /inheritance:r /grant:r "$($env:USERNAME):F" | Out-Null
     if ($LASTEXITCODE -ne 0) { Remove-Item $store; throw 'Could not restrict the saved key file.' }
@@ -35,7 +47,7 @@ function Save-Login([string]$client, [Security.SecureString]$key) {
 $sent = $null
 if ($FromDashboard) { $sent = [Console]::In.ReadToEnd() | ConvertFrom-Json }
 if ($FromDashboard -eq 'save') {
-    Save-Login $sent.client (ConvertTo-SecureString $sent.key -AsPlainText -Force)
+    Save-Login $sent.client (ConvertTo-SecureString $sent.key -AsPlainText -Force) $sent.pin $sent.seed
     exit 0
 }
 if ($FromDashboard -eq 'fetch' -and -not (Test-Path $store)) { throw 'Save the API key first.' }
@@ -48,11 +60,15 @@ if (-not (Test-Path $store)) {
     Save-Login $client $key
 }
 $saved = Get-Content $store -Raw | ConvertFrom-Json
-$keySecure = ConvertTo-SecureString $saved.key
-$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($keySecure)
-try { $apiKey = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
+$apiKey = Read-Saved $saved.key
+$seed = ''
 
-if ($sent) {
+if ($saved.pin -and $saved.seed -and -not ($sent -and $sent.pin)) {
+    $pin = Read-Saved $saved.pin
+    $seed = Read-Saved $saved.seed
+    $totp = ''
+    $sent = $null
+} elseif ($sent) {
     $pin = $sent.pin
     $totp = $sent.totp
     $sent = $null
@@ -61,12 +77,13 @@ if ($sent) {
     $totp = (Read-Hidden 'Current 6-digit TOTP from your authenticator (hidden, not saved)').Trim()
 }
 
-$names = 'ANGEL_API_KEY', 'ANGEL_CLIENT_CODE', 'ANGEL_PIN', 'ANGEL_TOTP'
+$names = 'ANGEL_API_KEY', 'ANGEL_CLIENT_CODE', 'ANGEL_PIN', 'ANGEL_TOTP', 'ANGEL_TOTP_SEED'
 try {
     $env:ANGEL_API_KEY = $apiKey
     $env:ANGEL_CLIENT_CODE = $saved.client
     $env:ANGEL_PIN = $pin
     $env:ANGEL_TOTP = $totp
+    $env:ANGEL_TOTP_SEED = $seed
     Push-Location $root
     # node directly, not npx.cmd: a batch file would treat the & in a symbol such as M&M as a new command.
     node node_modules/tsx/dist/cli.mjs packages/core/src/cli/angel-fetch.ts --symbols $Symbols --months $Months --out data
@@ -74,7 +91,7 @@ try {
 } finally {
     Pop-Location
     foreach ($n in $names) { Remove-Item "Env:$n" -ErrorAction SilentlyContinue }
-    $apiKey = $null; $pin = $null; $totp = $null
+    $apiKey = $null; $pin = $null; $totp = $null; $seed = $null
 }
 if ($code -eq 0 -and -not $FromDashboard) {
     Write-Host ''

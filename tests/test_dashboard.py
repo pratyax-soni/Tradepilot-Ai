@@ -183,7 +183,7 @@ class Dashboard(unittest.TestCase):
 
     def test_angel_forms_keep_secrets(self):
         desk = server.desk
-        saved = desk.TRADEPILOT, desk.angel_script
+        saved = desk.TRADEPILOT, desk.angel_script, desk.BOT_ENV
         root = Path(self.tmp.name) / "tp"
         (root / "tools").mkdir(parents=True)
         seen = root / "seen.json"
@@ -208,10 +208,28 @@ class Dashboard(unittest.TestCase):
             self.assertEqual(job["lines"], ["args fetch -Symbols RELIANCE,M&M -Months 26"])  # the echoed secrets were dropped
             state = self.call("GET", "/api/state")[2]
             self.assertTrue(json.loads(state)["desk"]["angel_saved"])
+            # Import from the signal bot, then download with nothing typed.
+            self.assertEqual(self.call("POST", "/api/angel/fetch", dict(good, pin="", totp=""))[0], 400)
+            desk.BOT_ENV = root / "bot.env"
+            self.assertEqual(self.call("POST", "/api/angel/import")[0], 404)
+            env = "SMARTAPI_API_KEY=botkey99\nSMARTAPI_CLIENT_CODE=b765432\nSMARTAPI_PIN=%s\nSMARTAPI_TOTP_SECRET='GEZD GNBV GY3T QOJQ'\n"
+            desk.BOT_ENV.write_text(env % "", encoding="utf-8")
+            code, _, reply = self.call("POST", "/api/angel/import")
+            self.assertEqual(code, 409)
+            self.assertIn("PIN", reply)
+            desk.BOT_ENV.write_text(env % "9753", encoding="utf-8")
+            code, _, reply = self.call("POST", "/api/angel/import")
+            self.assertEqual(code, 200)
+            self.assertEqual(json.loads(seen.read_text()), {"key": "botkey99", "client": "B765432", "pin": "9753", "seed": "GEZDGNBVGY3TQOJQ"})
+            for secret in ("botkey99", "B765432", "9753", "GEZD"):
+                self.assertNotIn(secret, reply)
+            (root / ".angel.local").write_text('{"pin": "enc", "seed": "enc"}')
+            self.assertEqual(self.call("POST", "/api/angel/fetch", dict(good, pin="", totp=""))[0], 202)
+            self.assertTrue(self.wait_job()["ok"])
             for secret in ("730164", "4821"):
                 self.assertNotIn(secret, text + json.dumps(json.loads(state)["desk"]))
         finally:
-            desk.TRADEPILOT, desk.angel_script = saved
+            desk.TRADEPILOT, desk.angel_script, desk.BOT_ENV = saved
 
     def test_index_data_without_volume_is_refused(self):
         desk, saved = server.desk, server.desk.TRADEPILOT
