@@ -10,14 +10,17 @@ close to, option charges. This test uses fewer trades with a larger target.
 - Nifty: `NIFTY_5m.csv`. Bank Nifty: `BANKNIFTY_5m.csv`. Both are the index itself, and both files must start by
   31 Jan 2022 and reach December 2026; the test refuses to run otherwise.
 - **Changed on 26 Dec 2026, before any swing run on market data:** the first version of this file used the NIFTYBEES ETF
-  x 88.7 for Nifty. The owner asked for the index. Nothing else changed.
+  x 88.7 for Nifty. The owner asked for the index.
+- **Second change, same day, also before any swing run:** the decision moved from 15:15 to 15:10. The downloaded files have no
+  15:15 bar on most days from 3 Aug to 4 Dec 2026, which would have dropped about four months. With 15:10 only six short
+  special sessions are skipped.
 - **Build period:** start of data to 31 Dec 2024. **Sealed period:** 1 Jan 2025 onward.
 - The sealed period is opened **once**, and only if the build period passes. If the build period fails, it stays sealed.
 - Known limit: the *intraday* strategy's 2025-26 results were already seen. No swing result from those years was.
 
 ## Rules
 
-One decision per day at 15:15 IST, on the close of the 15:10 bar. Fill at the open of the 15:15 bar. Days without both bars
+One decision per day at 15:10 IST, on the close of the 15:05 bar. Fill at the open of the 15:10 bar. Days without both bars
 are skipped. One position per market.
 
 - Long entry: today's price is above every one of the previous **N** daily prices and above the 50-day average.

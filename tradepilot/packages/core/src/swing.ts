@@ -1,6 +1,6 @@
 /**
- * Multi-day swing test (research/swing-v1-rules.md). One decision per day at 15:15 IST on the completed 15:10
- * bar, filled at the open of the 15:15 bar. Paper research only. Option figures are Black-Scholes estimates.
+ * Multi-day swing test (research/swing-v1-rules.md). One decision per day at 15:10 IST on the completed 15:05
+ * bar, filled at the open of the 15:10 bar. Paper research only. Option figures are Black-Scholes estimates.
  */
 import { DEFAULT_FEES } from './config'
 import { roundTripCharges } from './fees'
@@ -10,9 +10,9 @@ import type { Candle, Direction } from './types'
 
 export interface Day {
   date: string
-  /** Close of the 15:10 bar: the only price decisions use. */
+  /** Close of the 15:05 bar: the only price decisions use. */
   price: number
-  /** Open of the 15:15 bar: the only price fills use. */
+  /** Open of the 15:10 bar: the only price fills use. */
   fill: number
 }
 
@@ -52,8 +52,8 @@ const VOL_DAYS = 20
 
 /** Daily decision and fill prices in points; days without both bars are skipped. */
 export function toDays(candles: readonly Candle[]): Day[] {
-  const decide = hhmm('15:10')
-  const act = hhmm('15:15')
+  const decide = hhmm('15:05')
+  const act = hhmm('15:10')
   const seen = new Map<string, { price?: number; fill?: number }>()
   for (const c of candles) {
     const t = ist(c.t)

@@ -11,9 +11,9 @@ function days(after: number[], fillOffset = 1): Day[] {
 }
 
 describe('swing test', () => {
-  it('uses only the 15:10 close and the 15:15 open, and skips days missing either', () => {
+  it('uses only the 15:05 close and the 15:10 open, and skips days missing either', () => {
     const bar = (d: string, t: string, o: number, c: number) => ({ t: istToUtcMs(d, t), o, h: 1e6, l: 1, c, v: null })
-    const out = toDays([bar('2024-01-01', '15:05', 1, 2), bar('2024-01-01', '15:10', 100, 200), bar('2024-01-01', '15:15', 300, 400), bar('2024-01-02', '15:10', 100, 200)])
+    const out = toDays([bar('2024-01-01', '15:00', 1, 2), bar('2024-01-01', '15:05', 100, 200), bar('2024-01-01', '15:10', 300, 400), bar('2024-01-02', '15:05', 100, 200)])
     expect(out).toEqual([{ date: '2024-01-01', price: 2, fill: 3 }])
   })
 
