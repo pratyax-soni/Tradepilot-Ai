@@ -2,13 +2,15 @@
  * Swing test v1 (research/swing-v1-rules.md).
  *   npm run swing               build period only; bars from 2025 on are dropped before anything is computed
  *   npm run swing -- --json F  also writes the build-period result for the dashboard
+ *   npm run swing -- --all-years   2022 to 2026 in one run (research/all-years.md)
  *   npm run swing -- --sealed   opens 2025 onward; refuses unless the build period passes
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { parseCsvCandles } from '../data/candles'
 import { runSwing, swingStats, toDays, VERSIONS, type SwingTrade } from '../swing'
 
-const SEAL = '2025-01-01'
+const allYears = process.argv.includes('--all-years')
+const SEAL = allYears ? '9999-12-31' : '2025-01-01'
 const MARKETS = [
   { market: 'NIFTY', file: 'data/NIFTY_5m.csv', lot: 65, strikeStep: 50 },
   { market: 'BANKNIFTY', file: 'data/BANKNIFTY_5m.csv', lot: 30, strikeStep: 100 },
@@ -37,7 +39,7 @@ function detail(trades: readonly SwingTrade[]): void {
   }
 }
 
-const sealed = process.argv.includes('--sealed')
+const sealed = process.argv.includes('--sealed') && !allYears
 const all = MARKETS.map((m) => ({ ...m, days: toDays(parseCsvCandles(readFileSync(m.file, 'utf8'))) }))
 for (const m of all) {
   const from = m.days[0]?.date ?? 'none', to = m.days[m.days.length - 1]?.date ?? 'none'
@@ -60,7 +62,7 @@ const fails = [
   s.trades < 30 && 'fewer than 30 trades', s.profitFactor < 1.3 && 'profit factor below 1.3', s.t < 1.5 && 't below 1.5',
   each.some((e) => e.totalPct <= 0) && 'a market lost after index costs', each.some((e) => e.optionNet <= 0) && 'option estimate not positive in each market',
 ].filter(Boolean)
-console.log(`BUILD PERIOD: ${fails.length ? `FAIL (${fails.join('; ')})` : 'PASS'}`)
+console.log(`${allYears ? '2022 TO 2026, BUILD MARKS' : 'BUILD PERIOD'}: ${fails.length ? `FAIL (${fails.join('; ')})` : 'PASS'}`)
 
 const jsonAt = process.argv.indexOf('--json')
 if (jsonAt > 0) {

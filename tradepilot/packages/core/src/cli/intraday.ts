@@ -3,6 +3,7 @@
  *   npm run intraday               build period only
  *   npm run intraday -- --noise    the Noise Area strategy instead (research/noise-area-rules.md)
  *   npm run intraday -- --night    buying at 15:10, selling next morning (research/overnight-rules.md)
+ *   add --all-years                2022 to 2026 in one run (research/all-years.md)
  *   npm run intraday -- --sealed   opens 2025 onward for the passing idea; refuses if none passes
  */
 import { readFileSync } from 'node:fs'
@@ -10,7 +11,9 @@ import { parseCsvCandles } from '../data/candles'
 import { IDEAS, runIntraday, runNoiseArea, runOvernight, toSessions, volumeByBar, type Idea } from '../intraday'
 import { swingStats, type SwingTrade } from '../swing'
 
-const SEAL = '2025-01-01'
+const allYears = process.argv.includes('--all-years')
+const SEAL = allYears ? '9999-12-31' : '2025-01-01'
+const YEARS = allYears ? ['2022', '2023', '2024', '2025', '2026'] : ['2022', '2023', '2024']
 const MARKETS = [
   { market: 'NIFTY', etf: 'NIFTYBEES', lot: 65, strikeStep: 50 },
   { market: 'BANKNIFTY', etf: 'BANKBEES', lot: 30, strikeStep: 100 },
@@ -56,14 +59,14 @@ const run = (idea: Idea | 'NOISE_AREA' | 'NIGHT_ALL' | 'NIGHT_UP', m: (typeof al
 }
 const runs = (night ? (['NIGHT_ALL', 'NIGHT_UP'] as const) : noise ? (['NOISE_AREA'] as const) : IDEAS).map((idea) => {
   const trades = all.flatMap((m) => run(idea, m))
-  const bad = fails(trades, { n: 100, t: night ? 2.8 : 2.4, pf: 1.2 }, ['NIFTY', 'BANKNIFTY', '2022', '2023', '2024'])
+  const bad = fails(trades, { n: 100, t: night || allYears ? 2.8 : 2.4, pf: 1.2 }, ['NIFTY', 'BANKNIFTY', ...YEARS])
   console.log(`${idea}: ${bad.length ? `FAIL (${bad.join('; ')})` : 'PASS'}`)
-  show(trades, ['2022', '2023', '2024'])
+  show(trades, YEARS)
   return { idea, trades, bad }
 })
 const passed = runs.filter((r) => !r.bad.length).sort((a, b) => swingStats(b.trades).t - swingStats(a.trades).t)[0]
-console.log(`BUILD PERIOD: ${passed ? `${passed.idea} passes` : 'no idea passes'}`)
-if (process.argv.includes('--sealed')) {
+console.log(`${allYears ? '2022 TO 2026' : 'BUILD PERIOD'}: ${passed ? `${passed.idea} passes` : 'no idea passes'}`)
+if (process.argv.includes('--sealed') && !allYears) {
   if (!passed) {
     console.log('The sealed period stays closed.')
     process.exitCode = 2
