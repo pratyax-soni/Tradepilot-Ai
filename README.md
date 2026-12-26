@@ -41,6 +41,8 @@ On this PC it has forms for all of it:
   stored the same encrypted way, so later downloads need no typing.
 - **Telegram setup**: "Use signal bot token" copies the bot token from the old signal bot's `.env`; it is never shown.
   After that, each **Update signal** also sends the paper signal to your private chat with that bot.
+  The checkbox in the signal card runs it by itself on weekdays at 3:20 pm, while this PC and the dashboard are on. It turns
+  itself off if Angel One refuses the login.
 - **Daily paper signal**: press **Update signal** after 3:15 pm on a market day. It fetches the newest Nifty and Bank Nifty
   candles with your saved login and shows Call, Put, Hold, Close or No trade for the swing strategy, on paper only. That
   strategy failed its past-data test; the rules of this paper test are in `tradepilot/research/swing-paper-rules.md`.

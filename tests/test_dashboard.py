@@ -355,6 +355,54 @@ class Dashboard(unittest.TestCase):
         finally:
             desk.TRADEPILOT, desk.angel_script = saved
 
+    def test_automatic_signal(self):
+        desk, dt = server.desk, server.desk.datetime
+        saved = desk.TRADEPILOT, desk.signal_update, desk.notify, desk.job_state, desk.signal_text
+        root = desk.TRADEPILOT = Path(self.tmp.name) / "auto"
+        (root / "data").mkdir(parents=True)
+        starts, sent, lines = [], [], []
+        desk.signal_update = lambda body, finish: (starts.append(finish), (202, {}))[1]
+        desk.notify = lambda text: sent.append(text) or "Sent."
+        desk.job_state = lambda: {"running": False, "lines": lines}
+        desk.signal_text = lambda state: "SIGNAL"
+        signal = lambda day: (root / "data" / "swing_signal.json").write_text(json.dumps({"markets": [{"date": day}]}), encoding="utf-8")
+        at = lambda day, h, m: dt(2026, 12, day, h, m, tzinfo=desk.timezone.utc)
+        try:
+            self.assertFalse(desk.auto_tick(at(28, 15, 20)))  # off until the owner turns it on
+            self.assertEqual(self.call("POST", "/api/signal/auto", {"on": True})[0], 409)  # no saved login
+            (root / ".angel.local").write_text('{"pin": "enc", "seed": "enc"}')
+            self.assertEqual(self.call("POST", "/api/signal/auto", {"on": "yes"})[0], 400)
+            self.assertEqual(self.call("POST", "/api/signal/auto", {"on": True})[0], 200)
+            for early in (at(28, 15, 19), at(27, 16, 0), at(28, 23, 0)):  # too early, Sunday, too late
+                self.assertFalse(desk.auto_tick(early))
+            self.assertTrue(desk.auto_tick(at(28, 15, 20)))
+            signal("2026-12-24")
+            self.assertIn("Trying again", starts[-1](True, "Signal updated."))
+            self.assertFalse(desk.auto_tick(at(28, 15, 30)))
+            self.assertTrue(desk.auto_tick(at(28, 15, 35)))
+            signal("2026-12-28")
+            self.assertEqual(starts[-1](True, "Signal updated."), "Signal updated. Sent.")
+            self.assertEqual(sent, ["SIGNAL"])
+            self.assertFalse(desk.auto_tick(at(28, 16, 30)))  # once a day
+            for minute in (20, 35, 50):  # a holiday: three looks, no message
+                self.assertTrue(desk.auto_tick(at(29, 15, minute)))
+                starts[-1](True, "Signal updated.")
+            self.assertFalse(desk.auto_tick(at(29, 17, 0)))
+            self.assertEqual(len(sent), 1)
+            self.assertTrue(desk.auto_tick(at(30, 15, 20)))
+            lines[:] = ["SmartAPI: Invalid client ID or MPIN (AB1007)"]
+            starts[-1](False, "Login refused.")
+            self.assertFalse(desk.auto_state()["on"])  # a refused login stops it at once
+            self.assertFalse(desk.auto_tick(at(30, 15, 40)))
+            self.assertIn("OFF", sent[-1])
+            desk.auto_save(on=True)
+            signal("2026-12-31")
+            count = len(starts)
+            self.assertFalse(desk.auto_tick(at(31, 15, 20)))  # already updated by hand
+            self.assertEqual(len(starts), count)
+        finally:
+            desk.TRADEPILOT, desk.signal_update, desk.notify, desk.job_state, desk.signal_text = saved
+
     def test_backtest_needs_known_data(self):
         for name, code in (("../x", 400), ("NOSUCHDATA", 404), (None, 400)):
             self.assertEqual(self.call("POST", "/api/backtest", {"symbol": name})[0], code)

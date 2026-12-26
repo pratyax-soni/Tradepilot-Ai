@@ -342,6 +342,8 @@ function renderDesk(desk, account) {
   $("aFetch").disabled = job.running;
   $("sUpdate").disabled = job.running;
   renderSignal(desk.signal);
+  $("sAuto").checked = desk.signal_auto.on;
+  $("autoLast").textContent = desk.signal_auto.last ? "Last automatic run, " + desk.signal_auto.last : desk.signal_auto.on ? "Keep this PC on and the dashboard running." : "";
   $("bRun").disabled = job.running || !desk.files.length;
   clearTimeout(jobTimer);
   if (job.running) jobTimer = setTimeout(refresh, 2000);
@@ -502,6 +504,7 @@ $("testForm").addEventListener("submit", async (event) => {
 });
 $("bSymbol").addEventListener("change", renderResult);
 $("sTest").addEventListener("click", (event) => submit(event.currentTarget, "/api/telegram/test", {}, "signalMsg"));
+$("sAuto").addEventListener("change", (event) => submit(event.currentTarget, "/api/signal/auto", { on: event.currentTarget.checked }, "signalMsg"));
 $("sUpdate").addEventListener("click", (event) => submit(event.currentTarget, "/api/signal/update", {}, "signalMsg"));
 
 $("loginBtn").addEventListener("click", (event) => runAction(event.currentTarget, "/api/login", {}, "setupMsg"));

@@ -431,7 +431,7 @@ ACTIONS = {"/api/token": action_token, "/api/token/import": action_token_import,
            "/api/paper/open": lambda body: desk.paper_open(JOURNAL, body),
            "/api/paper/close": lambda body: desk.paper_close(JOURNAL, body),
            "/api/angel/save": desk.angel_save, "/api/angel/import": desk.angel_import, "/api/angel/fetch": desk.angel_fetch, "/api/backtest": desk.backtest,
-           "/api/signal/update": desk.signal_update}
+           "/api/signal/update": desk.signal_update, "/api/signal/auto": desk.auto_set}
 
 
 # ---------------------------------------------------------------- http
@@ -538,6 +538,7 @@ def main(argv=None):
     print("Dashboard: %s (only this PC can open it). Press Ctrl+C to stop." % url, flush=True)
     if args.open:
         threading.Timer(0.5, webbrowser.open, args=(url,)).start()
+    threading.Thread(target=desk.auto_loop, daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

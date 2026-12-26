@@ -2,7 +2,8 @@
 
 Read-only towards the broker: the only thing asked of Angel One is past candles, through
 tradepilot/tools/angel-fetch.ps1. The API key is stored by that script (encrypted for this Windows
-account). The PIN and TOTP go to it on standard input and are never stored, logged or returned.
+account), and so are the PIN and TOTP key if the owner saves them. A typed PIN and code are never stored.
+No secret is logged or returned.
 """
 import json
 import math
@@ -345,12 +346,13 @@ def describe(path):
         for line in fh:
             first = line.split(",", 1)[0].strip()
             try:
-                when = datetime.fromtimestamp(int(first), timezone.utc) if first.isdigit() else datetime.fromisoformat(first.replace("Z", "+00:00"))
+                second = int(first) if first.isdigit() else datetime.fromisoformat(first.replace("Z", "+00:00")).timestamp()
             except ValueError:
                 continue
-            day = (when.astimezone(timezone.utc) + timedelta(minutes=330)).date().isoformat()
+            day = int((second + 19800) // 86400)  # days since 1970 on the IST calendar
             days[day] = days.get(day, 0) + 1
             volume = volume or line.rstrip().rsplit(",", 1)[-1] not in ("", "0")
+    days = {(datetime(1970, 1, 1) + timedelta(days=d)).date().isoformat(): n for d, n in days.items()}
     counts = sorted(days.values())
     out = {"symbol": path.name[:-len("_5m.csv")], "from": min(days, default=None), "to": max(days, default=None), "days": len(days),
            "months": len({d[:7] for d in days}), "bars": counts[len(counts) // 2] if counts else 0,
@@ -444,8 +446,14 @@ def signal_state():
         return None
 
 
-def signal_update(_body):
-    """Fetches the newest index candles, then works out the paper signal (research/swing-paper-rules.md)."""
+def ist_now():
+    return datetime.now(timezone.utc) + timedelta(minutes=330)
+
+
+def signal_update(_body, finish=None):
+    """Fetches the newest index candles, then works out the paper signal (research/swing-paper-rules.md).
+
+    `finish(ok, text)` replaces the usual Telegram message and returns the line to show."""
     if not angel_auto():
         return bad("Save your full login in the Angel One card first, with the PIN and the long TOTP key.", 409)
     node = shutil.which("node")
@@ -455,7 +463,7 @@ def signal_update(_body):
     last = {f["symbol"]: f["to"] for f in candle_files()}
     if not all(last.get(s) for s in SWING):
         return bad("Download NIFTY,BANKNIFTY for 60 months in the Angel One card first.", 409)
-    behind = (datetime.now(timezone.utc) + timedelta(minutes=330)).date() - datetime.fromisoformat(min(last[s] for s in SWING)).date()
+    behind = ist_now().date() - datetime.fromisoformat(min(last[s] for s in SWING)).date()
     months = min(60, max(0, behind.days) // 28 + 1)
 
     def work():
@@ -468,11 +476,110 @@ def signal_update(_body):
         if code or not report.is_file() or report.stat().st_mtime < started - 2:
             lines = job_state()["lines"]
             return False, "The signal could not be worked out: %s" % (lines[-1] if lines else "no output.")
-        text = signal_text(signal_state())
-        sent = notify(text) if text else None
-        return True, "Signal updated." + (" " + sent if sent else "")
+        return True, "Signal updated."
 
-    return start_job("signal", "Getting the newest Nifty and Bank Nifty data...", work)
+    def run():
+        ok, text = work()
+        if finish:
+            return ok, finish(ok, text)
+        return ok, with_message(text) if ok else text
+
+    return start_job("signal", "Getting the newest Nifty and Bank Nifty data...", run)
+
+
+def with_message(line):
+    text = signal_text(signal_state())
+    sent = notify(text) if text else None
+    return line + (" " + sent if sent else "")
+
+
+# The automatic update: once each weekday from 3:20 pm IST, while the dashboard is running.
+AUTO_FROM, AUTO_TO = 15 * 60 + 20, 23 * 60
+AUTO_TRIES, AUTO_GAP = 3, 15 * 60
+
+
+def auto_state():
+    try:
+        doc = json.loads((TRADEPILOT / "data" / "signal_auto.json").read_text(encoding="utf-8"))
+        return doc if isinstance(doc, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def auto_save(**change):
+    doc = dict(auto_state(), **change)
+    path = TRADEPILOT / "data" / "signal_auto.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(doc), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def auto_set(body):
+    on = body.get("on")
+    if not isinstance(on, bool):
+        return bad("Choose on or off.")
+    if on and not angel_auto():
+        return bad("Save your full login in the Angel One card first, with the PIN and the long TOTP key.", 409)
+    auto_save(on=on, last=None)
+    return 200, {"ok": True, "message": "Automatic update is on: weekdays at 3:20 pm." if on else "Automatic update is off."}
+
+
+def signal_is_from(day):
+    try:
+        return min(m["date"] for m in signal_state()["markets"]) == day
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def auto_tick(now):
+    """Starts today's update when it is due. True when one was started."""
+    doc, today, minute = auto_state(), now.date().isoformat(), now.hour * 60 + now.minute
+    if not doc.get("on") or now.weekday() > 4 or not AUTO_FROM <= minute < AUTO_TO or doc.get("done") == today:
+        return False
+    if signal_is_from(today):  # the owner already pressed the button
+        auto_save(done=today)
+        return False
+    tries = doc.get("tries", 0) if doc.get("day") == today else 0
+    if job_state()["running"] or (tries and now.timestamp() < doc.get("next", 0)):
+        return False
+    tries += 1
+    stamp = now.strftime("%d %b, %H:%M")
+
+    def finish(ok, text):
+        if ok and signal_is_from(today):
+            line = with_message(text)
+            auto_save(done=today, last="%s: %s" % (stamp, line))
+            return line
+        lines = job_state()["lines"]
+        # A refused login is never tried again by itself: repeated tries can lock the account.
+        safe = ok or any("Signed in to SmartAPI" in x for x in lines) or bool(lines and re.search(r"fetch failed|rate limit", lines[-1]))
+        if not safe:
+            auto_save(on=False, last="%s: stopped. %s" % (stamp, text))
+            notify("The automatic paper signal is now OFF. Angel One did not accept the login. Check it on the dashboard.")
+            return "Automatic update stopped. " + text
+        if tries >= AUTO_TRIES:
+            line = "No new market data today, perhaps a holiday." if ok else text
+            auto_save(done=today, last="%s: %s" % (stamp, line))
+            if not ok:
+                notify("No paper signal today: the data could not be downloaded.")
+            return line
+        return "No data for today yet. Trying again in 15 minutes." if ok else text + " Trying again in 15 minutes."
+
+    auto_save(day=today, tries=tries, next=now.timestamp() + AUTO_GAP)
+    code, reply = signal_update({}, finish)
+    if code != 202:
+        auto_save(done=today, last="%s: %s" % (stamp, reply["message"]))
+    return code == 202
+
+
+def auto_loop():
+    while True:
+        try:
+            auto_tick(ist_now())
+        except Exception as exc:  # keep the clock alive; the next minute tries again
+            print("automatic signal: %s" % type(exc).__name__, flush=True)
+        time.sleep(30)
 
 
 def backtest(body):
@@ -512,5 +619,6 @@ def backtest(body):
 def desk_state():
     files = candle_files()
     return {"angel_saved": angel_saved(), "angel_auto": angel_auto(), "bot_login": BOT_ENV.is_file(), "job": job_state(), "files": files, "signal": signal_state(),
+            "signal_auto": {"on": bool(auto_state().get("on")), "last": auto_state().get("last")},
             "reports": [r for r in (swing_report_of(f["symbol"]) if f["symbol"] in SWING else report_of(f["symbol"]) for f in files) if r],
             "lots": load_config()["lot_sizes"]}
