@@ -29,7 +29,7 @@ export interface SwingTrade {
   heldDays: number
   entry: number
   exit: number
-  reason: 'STOP' | 'REVERSAL' | 'TIME' | 'END_OF_DATA'
+  reason: 'STOP' | 'TARGET' | 'REVERSAL' | 'TIME' | 'END_OF_DATA'
   /** Percent of entry price, after INDEX_COST_PCT. */
   netPct: number
   optionPremium: number
@@ -68,19 +68,20 @@ export function toDays(candles: readonly Candle[]): Day[] {
 
 const mean = (x: readonly number[]) => x.reduce((a, b) => a + b, 0) / x.length
 
-function realisedVol(prices: readonly number[]): number {
+export function realisedVol(prices: readonly number[]): number {
   const r = prices.slice(1).map((p, i) => Math.log(p / prices[i]!))
   const m = mean(r)
   return Math.sqrt((r.reduce((a, b) => a + (b - m) ** 2, 0) / (r.length - 1)) * 252)
 }
 
-/** One lot of a 30-day at-the-money option, bought at `entry` and sold at `exit` index points. */
-export function optionEstimate(p: { direction: Direction; entry: number; exit: number; calendarDays: number; sigma: number; lot: number; strikeStep: number }): { premium: number; net: number } {
+/** One lot of an at-the-money option with `daysLeft` (default 30) days left, bought at `entry` and sold at `exit` index points. */
+export function optionEstimate(p: { direction: Direction; entry: number; exit: number; calendarDays: number; sigma: number; lot: number; strikeStep: number; daysLeft?: number }): { premium: number; net: number } {
   const type = p.direction === 'LONG' ? 'CE' : 'PE'
   const strike = Math.round(p.entry / p.strikeStep) * p.strikeStep
   const at = (spot: number, days: number) => bsPrice({ type, spot, strike, t: Math.max(days, 0.01) / 365, r: 0.065, sigma: p.sigma })
-  const buy = Math.round(at(p.entry, 30) * 1.005 * 100)
-  const sell = Math.round(at(p.exit, 30 - p.calendarDays) * 0.995 * 100)
+  const left = p.daysLeft ?? 30
+  const buy = Math.round(at(p.entry, left) * 1.005 * 100)
+  const sell = Math.round(at(p.exit, left - p.calendarDays) * 0.995 * 100)
   return { premium: buy / 100, net: ((sell - buy) * p.lot - roundTripCharges('BUY', buy, sell, p.lot, DEFAULT_FEES.options).total) / 100 }
 }
 

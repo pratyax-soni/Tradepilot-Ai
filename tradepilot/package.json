@@ -11,7 +11,8 @@
     "test": "vitest run",
     "typecheck": "tsc -p packages/core && tsc -p apps/worker",
     "backtest": "tsx packages/core/src/cli/backtest.ts",
-    "swing": "tsx packages/core/src/cli/swing.ts"
+    "swing": "tsx packages/core/src/cli/swing.ts",
+    "intraday": "tsx packages/core/src/cli/intraday.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261217.1",

@@ -14,3 +14,5 @@ export * from './walkforward'
 export * from './data/candles'
 export * from './data/instruments'
 export * from "./data/angel"
+export * from './swing'
+export * from './intraday'

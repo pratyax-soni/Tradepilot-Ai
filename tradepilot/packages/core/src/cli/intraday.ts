@@ -1,0 +1,65 @@
+/**
+ * Intraday test v1 (research/intraday-v1-rules.md).
+ *   npm run intraday               build period only
+ *   npm run intraday -- --sealed   opens 2025 onward for the passing idea; refuses if none passes
+ */
+import { readFileSync } from 'node:fs'
+import { parseCsvCandles } from '../data/candles'
+import { IDEAS, runIntraday, toSessions } from '../intraday'
+import { swingStats, type SwingTrade } from '../swing'
+
+const SEAL = '2025-01-01'
+const MARKETS = [
+  { market: 'NIFTY', lot: 65, strikeStep: 50 },
+  { market: 'BANKNIFTY', lot: 30, strikeStep: 100 },
+]
+const all = MARKETS.map((m) => ({ ...m, sessions: toSessions(parseCsvCandles(readFileSync(`data/${m.market}_5m.csv`, 'utf8'))) }))
+for (const m of all) {
+  const from = m.sessions[0]?.date ?? 'none', to = m.sessions[m.sessions.length - 1]?.date ?? 'none'
+  if (!m.sessions.length || from > '2022-01-31' || to < '2026-12-01') {
+    console.error(`NOT RUN. ${m.market} data covers ${from} to ${to}. Download 60 months of ${m.market}.`)
+    process.exit(1)
+  }
+}
+
+const of = (t: readonly SwingTrade[], key: string) => t.filter((x) => x.market === key || x.entryDate.startsWith(key))
+function show(trades: readonly SwingTrade[], years: string[]): void {
+  for (const [name, part] of [['BOTH', trades], ...['NIFTY', 'BANKNIFTY', ...years].map((k) => [k, of(trades, k)])] as [string, SwingTrade[]][]) {
+    const s = swingStats(part)
+    console.log(`  ${name.padEnd(10)} n ${String(s.trades).padStart(4)}  win ${s.winPct.toFixed(1)}%  avg ${s.avgPct.toFixed(3)}%  total ${s.totalPct.toFixed(1)}%  PF ${s.profitFactor.toFixed(2)}  t ${s.t.toFixed(2)}`)
+  }
+  const n = of(trades, 'NIFTY')
+  if (!n.length) return
+  const s = swingStats(n)
+  let sum = 0, peak = 0, fall = 0
+  for (const t of n) { sum += t.optionNet; peak = Math.max(peak, sum); fall = Math.max(fall, peak - sum) }
+  console.log(`  Nifty 1 lot est.: total Rs ${s.optionNet.toFixed(0)}, per trade Rs ${(s.optionNet / n.length).toFixed(0)}, win ${s.optionWinPct.toFixed(1)}%, average cost Rs ${((65 * n.reduce((a, t) => a + t.optionPremium, 0)) / n.length).toFixed(0)}, worst Rs ${Math.min(...n.map((t) => t.optionNet)).toFixed(0)}, deepest fall Rs ${fall.toFixed(0)}`)
+}
+function fails(trades: readonly SwingTrade[], min: { n: number; t: number; pf: number }, keys: string[]): string[] {
+  const s = swingStats(trades)
+  return [
+    ...(s.trades < min.n ? [`fewer than ${min.n} trades`] : []), ...(s.t < min.t ? [`t below ${min.t}`] : []), ...(s.profitFactor < min.pf ? [`profit factor below ${min.pf}`] : []),
+    ...keys.filter((k) => swingStats(of(trades, k)).totalPct <= 0).map((k) => `${k} lost`), ...(swingStats(of(trades, 'NIFTY')).optionNet <= 0 ? ['Nifty option estimate not positive'] : []),
+  ]
+}
+
+const runs = IDEAS.map((idea) => {
+  const trades = all.flatMap((m) => runIntraday(m.sessions.filter((s) => s.date < SEAL), idea, m))
+  const bad = fails(trades, { n: 100, t: 2.4, pf: 1.2 }, ['NIFTY', 'BANKNIFTY', '2022', '2023', '2024'])
+  console.log(`${idea}: ${bad.length ? `FAIL (${bad.join('; ')})` : 'PASS'}`)
+  show(trades, ['2022', '2023', '2024'])
+  return { idea, trades, bad }
+})
+const passed = runs.filter((r) => !r.bad.length).sort((a, b) => swingStats(b.trades).t - swingStats(a.trades).t)[0]
+console.log(`BUILD PERIOD: ${passed ? `${passed.idea} passes` : 'no idea passes'}`)
+if (process.argv.includes('--sealed')) {
+  if (!passed) {
+    console.log('The sealed period stays closed.')
+    process.exitCode = 2
+  } else {
+    const trades = all.flatMap((m) => runIntraday(m.sessions, passed.idea, { ...m, tradeFrom: SEAL }))
+    const bad = fails(trades, { n: 50, t: -Infinity, pf: 1.1 }, ['2025', '2026'])
+    console.log(`SEALED PERIOD ${passed.idea}: ${bad.length ? `FAIL (${bad.join('; ')})` : 'PASS'}`)
+    show(trades, ['2025', '2026'])
+  }
+}
