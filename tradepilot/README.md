@@ -29,6 +29,7 @@ npm run typecheck
 npm run backtest -- --mode B --symbol RELIANCE --csv data/RELIANCE_5m.csv --tick 10 --bars 72 --train 6 --test 1 --json data/report.json
 npm run backtest -- --mode A
 npm run swing
+npm run intraday
 ```
 
 CSV columns: `time,open,high,low,close,volume`; `time` is epoch seconds or ISO-8601 with an offset (times without a
@@ -44,6 +45,9 @@ Worker: `cd apps/worker` then `npx wrangler dev`. D1 (later phases):
 `npm run swing` runs the multi-day test whose rules were fixed in `research/swing-v1-rules.md` before its first run. It
 needs 60 months of `NIFTY` and `BANKNIFTY`. Data from 2025 on stays sealed; `npm run swing -- --sealed` opens it once, and
 only if the build period passes. Option figures are Black-Scholes estimates, not market prices.
+
+`npm run intraday` does the same for five intraday ideas (`research/intraday-v1-rules.md`). Both tests failed; see the
+`-result.md` files in `research/`.
 
 ## Getting 24 months of data from Angel One
 
