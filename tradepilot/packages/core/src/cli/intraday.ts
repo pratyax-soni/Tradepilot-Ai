@@ -1,19 +1,22 @@
 /**
  * Intraday test v1 (research/intraday-v1-rules.md).
  *   npm run intraday               build period only
+ *   npm run intraday -- --noise    the Noise Area strategy instead (research/noise-area-rules.md)
  *   npm run intraday -- --sealed   opens 2025 onward for the passing idea; refuses if none passes
  */
 import { readFileSync } from 'node:fs'
 import { parseCsvCandles } from '../data/candles'
-import { IDEAS, runIntraday, toSessions } from '../intraday'
+import { IDEAS, runIntraday, runNoiseArea, toSessions, volumeByBar, type Idea } from '../intraday'
 import { swingStats, type SwingTrade } from '../swing'
 
 const SEAL = '2025-01-01'
 const MARKETS = [
-  { market: 'NIFTY', lot: 65, strikeStep: 50 },
-  { market: 'BANKNIFTY', lot: 30, strikeStep: 100 },
+  { market: 'NIFTY', etf: 'NIFTYBEES', lot: 65, strikeStep: 50 },
+  { market: 'BANKNIFTY', etf: 'BANKBEES', lot: 30, strikeStep: 100 },
 ]
-const all = MARKETS.map((m) => ({ ...m, sessions: toSessions(parseCsvCandles(readFileSync(`data/${m.market}_5m.csv`, 'utf8'))) }))
+const read = (name: string) => parseCsvCandles(readFileSync(`data/${name}_5m.csv`, 'utf8'))
+const noise = process.argv.includes('--noise')
+const all = MARKETS.map((m) => ({ ...m, volume: noise ? volumeByBar(read(m.etf)) : new Map<string, number>(), sessions: toSessions(read(m.market)) }))
 for (const m of all) {
   const from = m.sessions[0]?.date ?? 'none', to = m.sessions[m.sessions.length - 1]?.date ?? 'none'
   if (!m.sessions.length || from > '2022-01-31' || to < '2026-12-01') {
@@ -43,8 +46,13 @@ function fails(trades: readonly SwingTrade[], min: { n: number; t: number; pf: n
   ]
 }
 
-const runs = IDEAS.map((idea) => {
-  const trades = all.flatMap((m) => runIntraday(m.sessions.filter((s) => s.date < SEAL), idea, m))
+const run = (idea: Idea | 'NOISE_AREA', m: (typeof all)[number], tradeFrom?: string) => {
+  const sessions = tradeFrom ? m.sessions : m.sessions.filter((s) => s.date < SEAL)
+  const market = { ...m, ...(tradeFrom ? { tradeFrom } : {}) }
+  return idea === 'NOISE_AREA' ? runNoiseArea(sessions, m.volume, market) : runIntraday(sessions, idea, market)
+}
+const runs = (noise ? (['NOISE_AREA'] as const) : IDEAS).map((idea) => {
+  const trades = all.flatMap((m) => run(idea, m))
   const bad = fails(trades, { n: 100, t: 2.4, pf: 1.2 }, ['NIFTY', 'BANKNIFTY', '2022', '2023', '2024'])
   console.log(`${idea}: ${bad.length ? `FAIL (${bad.join('; ')})` : 'PASS'}`)
   show(trades, ['2022', '2023', '2024'])
@@ -57,7 +65,7 @@ if (process.argv.includes('--sealed')) {
     console.log('The sealed period stays closed.')
     process.exitCode = 2
   } else {
-    const trades = all.flatMap((m) => runIntraday(m.sessions, passed.idea, { ...m, tradeFrom: SEAL }))
+    const trades = all.flatMap((m) => run(passed.idea, m, SEAL))
     const bad = fails(trades, { n: 50, t: -Infinity, pf: 1.1 }, ['2025', '2026'])
     console.log(`SEALED PERIOD ${passed.idea}: ${bad.length ? `FAIL (${bad.join('; ')})` : 'PASS'}`)
     show(trades, ['2025', '2026'])

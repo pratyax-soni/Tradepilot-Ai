@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { IDEAS, runIntraday, toSessions, type DaySession } from '../src/intraday'
+import { IDEAS, runIntraday, runNoiseArea, toSessions, type DaySession } from '../src/intraday'
 import { INDEX_COST_PCT } from '../src/swing'
 import { hhmm, istToUtcMs } from '../src/time'
 
@@ -51,6 +51,34 @@ describe('intraday ideas', () => {
       expect([b.direction, b.entry]).toEqual([a.direction, a.entry])
       expect(b.exit).not.toBe(a.exit)
     }
+  })
+
+  const noise = (f: (m: number) => number) => {
+    const s = sessions(f)
+    const volume = new Map(s.flatMap((d) => [...d.bars.keys()].map((m) => [`${d.date} ${m}`, 100] as const)))
+    return { trades: runNoiseArea(s, volume, M).filter((t) => t.entryDate === '2023-01-26'), s, volume }
+  }
+
+  it('noise area: rides a trend day from the first check to 15:10', () => {
+    const { trades, s } = noise((m) => 10_000 + (m - hhmm('09:15')) * 0.5)
+    expect(trades).toHaveLength(1)
+    expect(trades[0]).toMatchObject({ direction: 'LONG', entry: 10_015, exit: 10_177.5, reason: 'TIME' })
+    expect(runNoiseArea(s, new Map(), M)).toEqual([]) // no volume, no VWAP, no trade
+  })
+
+  it('noise area: leaves at a check when price falls back, and can turn short', () => {
+    const f = (m: number) => (m <= hhmm('10:30') ? 10_000 + (m - hhmm('09:15')) : 10_075 - (m - hhmm('10:30')) * 2)
+    const { trades } = noise(f)
+    expect(trades.map((t) => t.direction)).toEqual(['LONG', 'SHORT'])
+    expect(trades[0]).toMatchObject({ entry: 10_030, exit: f(hhmm('11:15')), reason: 'STOP' }) // 10:45 is still just above VWAP
+    expect(trades[1]!.entry).toBe(f(hhmm('11:15')))
+  })
+
+  it('noise area: a gap must be beaten, and later bars never change an earlier entry', () => {
+    expect(noise(() => 10_100).trades).toEqual([])
+    const f = (m: number) => 10_000 + (m - hhmm('09:15')) * 0.5
+    const a = noise(f).trades[0]!, b = noise((m) => (m <= hhmm('09:45') ? f(m) : 9_500)).trades[0]!
+    expect([b.direction, b.entry]).toEqual([a.direction, a.entry])
   })
 
   it('drops short special sessions', () => {
