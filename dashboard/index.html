@@ -97,10 +97,11 @@
       <div class="stack">
         <div class="card">
           <div class="card-head"><h2>Angel One data</h2><span id="angelState" class="badge todo">To do</span></div>
+          <div class="actions import"><button type="button" id="aImport" class="ghost" hidden>Use signal bot login</button></div>
           <form id="keyForm" class="form" autocomplete="off" novalidate>
             <label>API key<input id="aKey" type="password" maxlength="64" autocomplete="new-password" spellcheck="false"></label>
             <label>Client code<input id="aClient" maxlength="20" placeholder="A123456" autocapitalize="characters" spellcheck="false"></label>
-            <div class="full actions"><button type="submit" id="aSave">Save key</button><button type="button" id="aImport" class="ghost" hidden>Use signal bot login</button><button type="button" id="aCancel" class="ghost" hidden>Cancel</button></div>
+            <div class="full actions"><button type="submit" id="aSave">Save key</button><button type="button" id="aCancel" class="ghost" hidden>Cancel</button></div>
           </form>
           <form id="fetchForm" class="form" autocomplete="off" novalidate hidden>
             <label class="full">Stocks<input id="aSymbols" value="RELIANCE,HDFCBANK,ICICIBANK" maxlength="220" spellcheck="false"></label>

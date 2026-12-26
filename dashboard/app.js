@@ -330,7 +330,7 @@ function renderDesk(desk, account) {
   $("keyForm").hidden = saved && !changingKey;
   $("fetchForm").hidden = !saved || changingKey;
   $("aCancel").hidden = !saved;
-  $("aImport").hidden = !desk.bot_login;
+  $("aImport").hidden = !desk.bot_login || (desk.angel_auto && !changingKey);
   $("aPinBox").hidden = $("aTotpBox").hidden = desk.angel_auto;
 
   const job = desk.job;

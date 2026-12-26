@@ -73,6 +73,7 @@ main { max-width: 1320px; margin: 0 auto; padding: 18px 24px 40px; display: grid
 .problems { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; }
 .problems:empty { display: none; }
 #testResult { margin-top: 12px; }
+.import:has(button:not([hidden])) { margin-bottom: 14px; }
 .guide { margin-top: 14px; }
 .guide summary { cursor: pointer; font-weight: 600; }
 .guide dl { margin: 10px 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; }
