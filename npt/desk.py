@@ -230,16 +230,24 @@ def save_login(doc):
     return done.returncode == 0 and angel_saved()
 
 
-def angel_import(_body):
-    """Copies the login from the signal bot's .env into this project's encrypted store. Values are never returned."""
+def bot_settings():
+    """The old signal bot's .env as a dict, or None. Callers must never return or print a value."""
     try:
         lines = BOT_ENV.read_text(encoding="utf-8-sig").splitlines()
     except OSError:
-        return bad("The signal bot's login was not found on this PC.", 404)
+        return None
     found = {}
     for line in lines:
         name, _, value = line.strip().partition("=")
         found[name.strip()] = value.strip().strip("\"'")
+    return found
+
+
+def angel_import(_body):
+    """Copies the login from the signal bot's .env into this project's encrypted store. Values are never returned."""
+    found = bot_settings()
+    if found is None:
+        return bad("The signal bot's login was not found on this PC.", 404)
     doc = {"key": found.get("SMARTAPI_API_KEY", ""), "client": found.get("SMARTAPI_CLIENT_CODE", "").upper(),
            "pin": found.get("SMARTAPI_PIN", ""), "seed": clean_seed(found.get("SMARTAPI_TOTP_SECRET", ""))}
     rules = (("key", KEY_RE, "API key"), ("client", CLIENT_RE, "client code"), ("pin", PIN_RE, "PIN"),

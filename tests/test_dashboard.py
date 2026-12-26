@@ -124,6 +124,21 @@ class Dashboard(unittest.TestCase):
         self.assertNotIn(TOKEN, text)
         self.assertFalse((server.TELEGRAM_DIR / ".env").exists())
 
+    def test_token_import_from_signal_bot(self):
+        saved, env = server.desk.BOT_ENV, Path(self.tmp.name) / "oldbot.env"
+        server.desk.BOT_ENV = env
+        try:
+            self.assertEqual(self.call("POST", "/api/token/import")[0], 404)
+            env.write_text("TELEGRAM_CHAT_ID=5\n", encoding="utf-8")
+            self.assertEqual(self.call("POST", "/api/token/import")[0], 404)
+            env.write_text("TELEGRAM_BOT_TOKEN='%s'\n" % TOKEN, encoding="utf-8")
+            code, _, text = self.call("POST", "/api/token/import")
+            self.assertEqual(code, 200)
+            self.assertNotIn(TOKEN, text)
+            self.assertEqual((server.TELEGRAM_DIR / ".env").read_text(encoding="utf-8"), "TELEGRAM_BOT_TOKEN=%s\n" % TOKEN)
+        finally:
+            server.desk.BOT_ENV = saved
+
     def test_bad_token_format(self):
         for token in ("", "abc", "12:short", 5, TOKEN + "\nEVIL=1"):
             self.assertEqual(self.call("POST", "/api/token", {"token": token})[0], 400, token)

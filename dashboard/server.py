@@ -310,6 +310,14 @@ def action_token(body):
     return 200, {"ok": True, "message": "Token saved for @%s." % username if username else "Token saved."}
 
 
+def action_token_import(_body):
+    """Copies the bot token from the owner's old signal bot, with the same checks as a pasted one."""
+    token = (desk.bot_settings() or {}).get("TELEGRAM_BOT_TOKEN", "")
+    if not token:
+        return 404, {"ok": False, "message": "The signal bot has no Telegram token on this PC."}
+    return action_token({"token": token})
+
+
 def action_login(_body):
     path = claude_path()
     if not path:
@@ -365,7 +373,7 @@ def action_scan(body):
     return 202, {"ok": True, "message": "Scan started."}
 
 
-ACTIONS = {"/api/token": action_token, "/api/login": action_login, "/api/bot/start": action_bot, "/api/scan": action_scan,
+ACTIONS = {"/api/token": action_token, "/api/token/import": action_token_import, "/api/login": action_login, "/api/bot/start": action_bot, "/api/scan": action_scan,
            "/api/paper/check": lambda body: desk.paper_check(JOURNAL, body),
            "/api/paper/open": lambda body: desk.paper_open(JOURNAL, body),
            "/api/paper/close": lambda body: desk.paper_close(JOURNAL, body),

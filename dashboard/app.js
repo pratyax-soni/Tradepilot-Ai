@@ -324,6 +324,7 @@ function renderDesk(desk, account) {
     $("closeTitle").textContent = `Open now: #${open.id} ${open.instrument}, ${open.qty} at ${number(open.entry)}`;
   }
 
+  $("tokenImport").hidden = !desk.bot_login;
   const saved = desk.angel_saved;
   $("angelState").textContent = saved ? (desk.angel_auto ? "Login saved" : "Key saved") : "To do";
   $("angelState").className = "badge " + (saved ? "done" : "todo");
@@ -504,6 +505,7 @@ $("loginBtn").addEventListener("click", (event) => runAction(event.currentTarget
 $("botBtn").addEventListener("click", (event) => runAction(event.currentTarget, "/api/bot/start", {}, "setupMsg"));
 $("scanDaily").addEventListener("click", (event) => runAction(event.currentTarget, "/api/scan", { mode: "daily" }, "scanMsg"));
 $("scanOrb").addEventListener("click", (event) => runAction(event.currentTarget, "/api/scan", { mode: "orb" }, "scanMsg"));
+$("tokenImport").addEventListener("click", (event) => runAction(event.currentTarget, "/api/token/import", {}, "setupMsg"));
 $("tokenForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   const input = $("tokenInput");
