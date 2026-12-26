@@ -369,7 +369,8 @@ ACTIONS = {"/api/token": action_token, "/api/login": action_login, "/api/bot/sta
            "/api/paper/check": lambda body: desk.paper_check(JOURNAL, body),
            "/api/paper/open": lambda body: desk.paper_open(JOURNAL, body),
            "/api/paper/close": lambda body: desk.paper_close(JOURNAL, body),
-           "/api/angel/save": desk.angel_save, "/api/angel/import": desk.angel_import, "/api/angel/fetch": desk.angel_fetch, "/api/backtest": desk.backtest}
+           "/api/angel/save": desk.angel_save, "/api/angel/import": desk.angel_import, "/api/angel/fetch": desk.angel_fetch, "/api/backtest": desk.backtest,
+           "/api/signal/update": desk.signal_update}
 
 
 # ---------------------------------------------------------------- http

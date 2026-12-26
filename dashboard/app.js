@@ -334,9 +334,11 @@ function renderDesk(desk, account) {
   $("aPinBox").hidden = $("aTotpBox").hidden = desk.angel_auto;
 
   const job = desk.job;
-  const target = job.kind === "download" ? "angelMsg" : job.kind === "backtest" ? "testMsg" : null;
+  const target = job.kind === "download" ? "angelMsg" : job.kind === "backtest" ? "testMsg" : job.kind === "signal" ? "signalMsg" : null;
   if (target) setMessage(target, job.message, job.running ? "" : job.ok ? "ok" : "error");
   $("aFetch").disabled = job.running;
+  $("sUpdate").disabled = job.running;
+  renderSignal(desk.signal);
   $("bRun").disabled = job.running || !desk.files.length;
   clearTimeout(jobTimer);
   if (job.running) jobTimer = setTimeout(refresh, 2000);
@@ -361,6 +363,41 @@ function renderDesk(desk, account) {
 function lotLabel() {
   const lot = (renderDesk.lots || {})[value("tInstrument").toUpperCase()];
   $("tLotsLabel").textContent = lot > 1 ? `Lots (1 lot = ${lot})` : "Number of shares";
+}
+
+const ACTIONS = { WAITING: "Waiting for the first new day", NONE: "No trade", HOLD: "Hold", CLOSE: "Close the trade", BUY_CALL: "Paper buy: Call", BUY_PUT: "Paper buy: Put" };
+const REASONS = { STOP: "stop reached", REVERSAL: "trend turned", TIME: "5 days over" };
+
+function facts(pairs) {
+  const list = el("dl", "kv");
+  pairs.forEach(([key, text]) => {
+    const item = el("div");
+    item.append(el("dt", "", key), el("dd", "", text));
+    list.append(item);
+  });
+  return list;
+}
+
+function renderSignal(signal) {
+  if (!signal) {
+    $("signalNow").replaceChildren(el("p", "muted small", "No signal yet. Press Update signal after 3:15 pm on a market day."));
+    $("signalPast").replaceChildren();
+    return;
+  }
+  $("signalNow").replaceChildren(...signal.markets.flatMap((m) => {
+    const o = m.open;
+    const pairs = [["Data up to", m.date], ["Index at 3:05 pm", number(m.price)]];
+    if (o) pairs.push(["Bought", `${o.direction === "LONG" ? "Call" : "Put"} ${m.strike}, about 30 days to expiry`], ["On", `${o.entryDate}, index ${number(o.entry)}`],
+      ["Close if index is " + (o.direction === "LONG" ? "below" : "above"), number(o.stop)], ["Days held", `${o.heldDays} of ${m.maxHold}`]);
+    const title = `${m.market === "NIFTY" ? "Nifty" : "Bank Nifty"}: ${ACTIONS[m.action] || m.action}${m.reason ? " (" + (REASONS[m.reason] || m.reason) + ")" : ""}`;
+    return [el("p", "signal", title), facts(pairs)];
+  }));
+  const s = signal.stats;
+  $("signalPast").replaceChildren(
+    s.trades ? facts([["Closed paper trades", `${s.trades} of ${s.needed}`], ["Winning on the index", s.winPct.toFixed(1) + "%"], ["Index total after costs", s.totalPct.toFixed(2) + "%"], ["Option estimate, 1 lot", signed(s.optionNet)]])
+      : el("p", "muted small", `Closed paper trades: 0 of ${s.needed}. Counting starts after 26 Dec 2026.`),
+    ...signal.trades.slice(0, 5).map((t) => el("p", "small", `${t.market === "NIFTY" ? "Nifty" : "Bank Nifty"} ${t.direction === "LONG" ? "Call" : "Put"}, ${t.entryDate} to ${t.exitDate}: ${signed(t.optionNet)} (${REASONS[t.reason] || t.reason})`)),
+    el("p", "muted small", "Option figures are calculated, not market prices."));
 }
 
 function renderSwing(report) {
@@ -461,6 +498,7 @@ $("testForm").addEventListener("submit", async (event) => {
   await submit($("bRun"), "/api/backtest", { symbol: $("bSymbol").value }, "testMsg");
 });
 $("bSymbol").addEventListener("change", renderResult);
+$("sUpdate").addEventListener("click", (event) => submit(event.currentTarget, "/api/signal/update", {}, "signalMsg"));
 
 $("loginBtn").addEventListener("click", (event) => runAction(event.currentTarget, "/api/login", {}, "setupMsg"));
 $("botBtn").addEventListener("click", (event) => runAction(event.currentTarget, "/api/bot/start", {}, "setupMsg"));

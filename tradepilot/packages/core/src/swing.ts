@@ -85,7 +85,32 @@ export function optionEstimate(p: { direction: Direction; entry: number; exit: n
   return { premium: buy / 100, net: ((sell - buy) * p.lot - roundTripCharges('BUY', buy, sell, p.lot, DEFAULT_FEES.options).total) / 100 }
 }
 
-export function runSwing(days: readonly Day[], params: SwingParams, m: { market: string; lot: number; strikeStep: number; tradeFrom?: string }): SwingTrade[] {
+interface SwingMarket {
+  market: string
+  lot: number
+  strikeStep: number
+  tradeFrom?: string
+}
+
+export interface OpenPosition {
+  direction: Direction
+  entryDate: string
+  entry: number
+  /** Index level that ends the trade when a daily check finds price beyond it. */
+  stop: number
+  heldDays: number
+}
+
+export function runSwing(days: readonly Day[], params: SwingParams, m: SwingMarket): SwingTrade[] {
+  return walkSwing(days, params, m, false).trades
+}
+
+/** The same rules on live data: the last day may open a position, and an open one is left open and returned. */
+export function followSwing(days: readonly Day[], params: SwingParams, m: SwingMarket): { trades: SwingTrade[]; open: OpenPosition | null } {
+  return walkSwing(days, params, m, true)
+}
+
+function walkSwing(days: readonly Day[], params: SwingParams, m: SwingMarket, live: boolean): { trades: SwingTrade[]; open: OpenPosition | null } {
   const trades: SwingTrade[] = []
   let open: { i: number; dir: Direction; stop: number; sigma: number } | null = null
   const price = days.map((d) => d.price)
@@ -101,7 +126,7 @@ export function runSwing(days: readonly Day[], params: SwingParams, m: { market:
         sign * (now.price - from.fill) <= -o.stop ? 'STOP'
         : sign > 0 ? (now.price < Math.min(...recent) ? 'REVERSAL' : null)
         : now.price > Math.max(...recent) ? 'REVERSAL' : null
-      const why = reason ?? (held >= params.maxHold ? 'TIME' : i === days.length - 1 ? 'END_OF_DATA' : null)
+      const why = reason ?? (held >= params.maxHold ? 'TIME' : !live && i === days.length - 1 ? 'END_OF_DATA' : null)
       if (!why) continue
       const calendarDays = (Date.parse(now.date) - Date.parse(from.date)) / 86_400_000
       const option = optionEstimate({ direction: o.dir, entry: from.fill, exit: now.fill, calendarDays, sigma: o.sigma, lot: m.lot, strikeStep: m.strikeStep })
@@ -112,7 +137,7 @@ export function runSwing(days: readonly Day[], params: SwingParams, m: { market:
       open = null
       continue
     }
-    if (i === days.length - 1 || (m.tradeFrom && now.date < m.tradeFrom)) continue
+    if ((!live && i === days.length - 1) || (m.tradeFrom && now.date < m.tradeFrom)) continue
     const before = price.slice(i - params.lookback, i)
     const average = mean(price.slice(i - TREND_DAYS + 1, i + 1))
     const dir: Direction | null =
@@ -122,7 +147,10 @@ export function runSwing(days: readonly Day[], params: SwingParams, m: { market:
     const move = mean(price.slice(i - MOVE_DAYS + 1, i + 1).map((p, k) => Math.abs(p - price[i - MOVE_DAYS + k]!)))
     open = { i, dir, stop: STOP_MOVES * move, sigma: 1.2 * realisedVol(price.slice(i - VOL_DAYS, i + 1)) }
   }
-  return trades
+  if (!open) return { trades, open: null }
+  const o: { i: number; dir: Direction; stop: number } = open
+  const from = days[o.i]!
+  return { trades, open: { direction: o.dir, entryDate: from.date, entry: from.fill, stop: from.fill - (o.dir === 'LONG' ? 1 : -1) * o.stop, heldDays: days.length - 1 - o.i } }
 }
 
 export interface SwingStats {

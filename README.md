@@ -39,6 +39,9 @@ On this PC it has forms for all of it:
   the PIN and 6-digit code at each download instead; those are never stored.
   "Use signal bot login" copies the login from the signal bot's `.env` (key, client code, PIN and TOTP setup key),
   stored the same encrypted way, so later downloads need no typing.
+- **Daily paper signal**: press **Update signal** after 3:15 pm on a market day. It fetches the newest Nifty and Bank Nifty
+  candles with your saved login and shows Call, Put, Hold, Close or No trade for the swing strategy, on paper only. That
+  strategy failed its past-data test; the rules of this paper test are in `tradepilot/research/swing-paper-rules.md`.
 - **Strategy backtest**: test the strategy on the downloaded data. `NIFTY` and `BANKNIFTY` run the multi-day swing test
   (`tradepilot/research/swing-v1-rules.md`) on 2022-2024 instead, because an index has no volume. The price tick comes from Angel One's
   instrument list, and the train period is 6 months, or 1 month when there is less than 8 months of data.

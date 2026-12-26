@@ -7,7 +7,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync, existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { auditCandles } from '../data/candles'
+import { auditCandles, mergeCandles, parseCsvCandles } from '../data/candles'
 import { AngelError, candlesToCsv, downloadCandles, findNseToken, INSTRUMENT_MASTER_URL, login, logout, totpCode } from '../data/angel'
 
 function arg(name: string, argv: string[]): string | undefined {
@@ -60,10 +60,12 @@ export async function main(argv: string[]): Promise<number> {
         continue
       }
       try {
-        const candles = await downloadCandles(fetch, session, { exchange: 'NSE', symbolToken: hit.token, interval: 'FIVE_MINUTE', fromDate, toDate: today, volumeIsReal: !hit.isIndex }, {
+        const fresh = await downloadCandles(fetch, session, { exchange: 'NSE', symbolToken: hit.token, interval: 'FIVE_MINUTE', fromDate, toDate: today, volumeIsReal: !hit.isIndex }, {
           onChunk: (c) => process.stdout.write(`  ${sym} ${c.from}..${c.to}: ${c.bars} bars\n`),
         })
         const file = join(outDir, `${sym}_5m.csv`)
+        // An index is never adjusted for splits, so a short download can safely extend the saved history.
+        const candles = hit.isIndex && existsSync(file) ? mergeCandles(parseCsvCandles(readFileSync(file, 'utf8')), fresh) : fresh
         writeFileSync(file, candlesToCsv(candles))
         const a = auditCandles(candles, 75, [])
         console.log(`${sym}: ${a.bars} bars, ${a.sessions} sessions, ${a.firstDate} to ${a.lastDate} (${a.monthsCovered} months), incomplete sessions ${a.incompleteSessions.length} -> ${file}`)

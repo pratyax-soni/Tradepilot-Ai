@@ -274,6 +274,34 @@ class Dashboard(unittest.TestCase):
         finally:
             desk.TRADEPILOT = saved
 
+    def test_paper_signal_downloads_then_reports(self):
+        desk = server.desk
+        saved = desk.TRADEPILOT, desk.angel_script
+        root = desk.TRADEPILOT = Path(self.tmp.name) / "signal"
+        (root / "data").mkdir(parents=True)
+        fake = root / "fake.py"
+        fake.write_text("import sys\nsys.stdin.read()\nprint(' '.join(sys.argv[1:]))\n", encoding="utf-8")
+        desk.angel_script = lambda step: [sys.executable, str(fake), step]
+        cli = root / "node_modules" / "tsx" / "dist" / "cli.mjs"
+        cli.parent.mkdir(parents=True)
+        cli.write_text("import { writeFileSync } from 'node:fs'\nconst a = process.argv.slice(2)\nconsole.log(a.join(' '))\n"
+                       "writeFileSync(a[a.indexOf('--signal') + 1], '{\"markets\": []}')\n", encoding="utf-8")
+        try:
+            self.assertEqual(self.call("POST", "/api/signal/update")[0], 409)  # no saved login
+            (root / ".angel.local").write_text('{"pin": "enc", "seed": "enc"}')
+            self.assertEqual(self.call("POST", "/api/signal/update")[0], 409)  # no index history
+            for name, age in (("NIFTY", 0), ("BANKNIFTY", 40)):
+                stamp = int(desk.time.time()) - age * 86400
+                (root / "data" / (name + "_5m.csv")).write_text("time,open,high,low,close,volume\n%d,1,2,1,2,\n" % stamp, encoding="utf-8")
+            self.assertEqual(self.call("POST", "/api/signal/update")[0], 202)
+            job = self.wait_job()
+            self.assertTrue(job["ok"], job)
+            self.assertEqual(job["lines"], ["fetch -Symbols NIFTY,BANKNIFTY -Months 2",
+                                            "packages/core/src/cli/swing.ts --signal data/swing_signal.json"])
+            self.assertEqual(json.loads(self.call("GET", "/api/state")[2])["desk"]["signal"], {"markets": []})
+        finally:
+            desk.TRADEPILOT, desk.angel_script = saved
+
     def test_backtest_needs_known_data(self):
         for name, code in (("../x", 400), ("NOSUCHDATA", 404), (None, 400)):
             self.assertEqual(self.call("POST", "/api/backtest", {"symbol": name})[0], code)

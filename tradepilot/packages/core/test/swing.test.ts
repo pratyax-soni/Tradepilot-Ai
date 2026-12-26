@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { INDEX_COST_PCT, optionEstimate, runSwing, swingStats, toDays, type Day } from '../src/swing'
+import { mergeCandles } from '../src/data/candles'
+import { followSwing, INDEX_COST_PCT, optionEstimate, runSwing, swingStats, toDays, type Day } from '../src/swing'
 import { istToUtcMs } from '../src/time'
 
 const M = { market: 'X', lot: 30, strikeStep: 100 }
@@ -43,6 +44,29 @@ describe('swing test', () => {
     const cut = runSwing(full.slice(0, 180), P, M).filter((t) => t.reason !== 'END_OF_DATA')
     expect(cut.length).toBeGreaterThan(3)
     expect(runSwing(full, P, M).slice(0, cut.length)).toEqual(cut)
+  })
+
+  it('live: opens on the last day, keeps it open, and agrees with the backtest day by day', () => {
+    const wave = days(Array.from({ length: 160 }, (_, i) => 10_000 + 400 * Math.sin(i / 9) + i * 3))
+    const all = runSwing(wave, P, M)
+    let opened = 0
+    for (let n = 70; n < wave.length; n++) {
+      const { trades, open } = followSwing(wave.slice(0, n), P, M)
+      expect(trades).toEqual(all.slice(0, trades.length))
+      if (!open) continue
+      const later = all[trades.length]!
+      expect([open.direction, open.entryDate, open.entry]).toEqual([later.direction, later.entryDate, later.entry])
+      expect(open.direction === 'LONG' ? open.stop < open.entry : open.stop > open.entry).toBe(true)
+      if (open.heldDays === 0) opened++
+    }
+    expect(opened).toBeGreaterThan(3)
+  })
+
+  it('merges a short download into the saved history without gaps or repeats', () => {
+    const c = (t: number, p: number) => ({ t, o: p, h: p, l: p, c: p, v: null })
+    expect(mergeCandles([c(1, 1), c(2, 1), c(3, 1)], [c(3, 9), c(4, 9)]).map((x) => [x.t, x.c])).toEqual([[1, 1], [2, 1], [3, 9], [4, 9]])
+    expect(mergeCandles([c(1, 1), c(5, 1)], [c(3, 9)]).map((x) => x.t)).toEqual([1, 3, 5])
+    expect(mergeCandles([c(1, 1)], [])).toHaveLength(1)
   })
 
   it('trades nothing before tradeFrom', () => {

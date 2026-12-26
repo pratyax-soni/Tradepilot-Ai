@@ -3,14 +3,18 @@
  *   npm run swing               build period only; bars from 2025 on are dropped before anything is computed
  *   npm run swing -- --json F  also writes the build-period result for the dashboard
  *   npm run swing -- --all-years   2022 to 2026 in one run (research/all-years.md)
+ *   npm run swing -- --signal F    writes the current paper signal (research/swing-paper-rules.md)
  *   npm run swing -- --sealed   opens 2025 onward; refuses unless the build period passes
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { parseCsvCandles } from '../data/candles'
-import { runSwing, swingStats, toDays, VERSIONS, type SwingTrade } from '../swing'
+import { followSwing, runSwing, swingStats, toDays, VERSIONS, type SwingTrade } from '../swing'
 
 const allYears = process.argv.includes('--all-years')
 const SEAL = allYears ? '9999-12-31' : '2025-01-01'
+/** Paper test: fixed version, and only entries after the day the rules were written. */
+const PAPER = { lookback: 10, maxHold: 5 }
+const PAPER_FROM = '2026-12-27'
 const MARKETS = [
   { market: 'NIFTY', file: 'data/NIFTY_5m.csv', lot: 65, strikeStep: 50 },
   { market: 'BANKNIFTY', file: 'data/BANKNIFTY_5m.csv', lot: 30, strikeStep: 100 },
@@ -47,6 +51,21 @@ for (const m of all) {
     console.error(`NOT RUN. ${m.market} data covers ${from} to ${to}; it must start by 2022-01-31 and reach December 2026. Download 60 months of ${m.market}.`)
     process.exit(1)
   }
+}
+const signalAt = process.argv.indexOf('--signal')
+if (signalAt > 0) {
+  const followed = all.map((m) => ({ m, ...followSwing(m.days, PAPER, { ...m, tradeFrom: PAPER_FROM }) }))
+  const markets = followed.map(({ m, trades, open }) => {
+    const now = m.days[m.days.length - 1]!
+    const closed = trades.find((t) => t.exitDate === now.date)
+    const action = now.date < PAPER_FROM ? 'WAITING' : closed ? 'CLOSE' : !open ? 'NONE' : open.entryDate === now.date ? (open.direction === 'LONG' ? 'BUY_CALL' : 'BUY_PUT') : 'HOLD'
+    const strike = open ? Math.round(open.entry / m.strikeStep) * m.strikeStep : null
+    return { market: m.market, date: now.date, price: now.price, action, reason: closed?.reason ?? null, open, strike, maxHold: PAPER.maxHold }
+  })
+  const trades = followed.flatMap((f) => f.trades).sort((a, b) => b.exitDate.localeCompare(a.exitDate))
+  writeFileSync(process.argv[signalAt + 1]!, JSON.stringify({ from: PAPER_FROM, markets, trades, stats: { ...swingStats(trades), needed: 30 } }, null, 2))
+  for (const x of markets) console.log(`${x.market} ${x.date}: ${x.action}`)
+  process.exit(0)
 }
 const build = all.map((m) => ({ ...m, days: m.days.filter((d) => d.date < SEAL) }))
 for (const m of build) console.log(`${m.market}: ${m.days.length} build days, ${m.days[0]?.date} to ${m.days[m.days.length - 1]?.date}`)

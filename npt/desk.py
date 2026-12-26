@@ -296,18 +296,19 @@ def angel_fetch(body):
     if not 1 <= len(symbols) <= MAX_SYMBOLS:
         return bad("Enter 1 to %d stocks, separated by commas." % MAX_SYMBOLS)
 
-    def work():
-        cmd = angel_script("fetch") + ["-Symbols", ",".join(symbols), "-Months", str(months)]
-        code = stream(cmd, json.dumps({"pin": pin, "totp": totp}), 1800, (totp,))
-        if code == 0:
-            return True, "Download finished. Now run the backtest."
-        lines = job_state()["lines"]
-        if lines and "AB1007" in lines[-1]:
-            return False, ("Angel One says the client code or PIN is wrong. Press Change login and enter the current ones. "
-                           "Do not keep retrying: repeated wrong PINs can lock the account.")
-        return False, "Download failed: %s" % (lines[-1] if lines else "no reply from Angel One.")
+    return start_job("download", "Connecting to Angel One...", lambda: download(symbols, months, pin, totp))
 
-    return start_job("download", "Connecting to Angel One...", work)
+
+def download(symbols, months, pin="", totp=""):
+    cmd = angel_script("fetch") + ["-Symbols", ",".join(symbols), "-Months", str(months)]
+    code = stream(cmd, json.dumps({"pin": pin, "totp": totp}), 1800, (totp,))
+    if code == 0:
+        return True, "Download finished. Now run the backtest."
+    lines = job_state()["lines"]
+    if lines and "AB1007" in lines[-1]:
+        return False, ("Angel One says the client code or PIN is wrong. Press Change login and enter the current ones. "
+                       "Do not keep retrying: repeated wrong PINs can lock the account.")
+    return False, "Download failed: %s" % (lines[-1] if lines else "no reply from Angel One.")
 
 
 # ---------------------------------------------------------------- backtest
@@ -400,6 +401,42 @@ def swing(symbol, node, tsx):
     return start_job("backtest", "Testing %s..." % symbol, work)
 
 
+def signal_state():
+    try:
+        return json.loads((TRADEPILOT / "data" / "swing_signal.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def signal_update(_body):
+    """Fetches the newest index candles, then works out the paper signal (research/swing-paper-rules.md)."""
+    if not angel_auto():
+        return bad("Save your full login in the Angel One card first, with the PIN and the long TOTP key.", 409)
+    node = shutil.which("node")
+    tsx = TRADEPILOT / "node_modules" / "tsx" / "dist" / "cli.mjs"
+    if not node or not tsx.is_file():
+        return bad("Run npm install in the tradepilot folder first.", 409)
+    last = {f["symbol"]: f["to"] for f in candle_files()}
+    if not all(last.get(s) for s in SWING):
+        return bad("Download NIFTY,BANKNIFTY for 60 months in the Angel One card first.", 409)
+    behind = (datetime.now(timezone.utc) + timedelta(minutes=330)).date() - datetime.fromisoformat(min(last[s] for s in SWING)).date()
+    months = min(60, max(0, behind.days) // 28 + 1)
+
+    def work():
+        ok, text = download(SWING, months)
+        if not ok:
+            return ok, text
+        report = TRADEPILOT / "data" / "swing_signal.json"
+        started = time.time()
+        code = stream([node, str(tsx), "packages/core/src/cli/swing.ts", "--signal", "data/swing_signal.json"], "", 300)
+        if code or not report.is_file() or report.stat().st_mtime < started - 2:
+            lines = job_state()["lines"]
+            return False, "The signal could not be worked out: %s" % (lines[-1] if lines else "no output.")
+        return True, "Signal updated."
+
+    return start_job("signal", "Getting the newest Nifty and Bank Nifty data...", work)
+
+
 def backtest(body):
     try:
         symbol = symbol_of(body.get("symbol"))
@@ -436,6 +473,6 @@ def backtest(body):
 
 def desk_state():
     files = candle_files()
-    return {"angel_saved": angel_saved(), "angel_auto": angel_auto(), "bot_login": BOT_ENV.is_file(), "job": job_state(), "files": files,
+    return {"angel_saved": angel_saved(), "angel_auto": angel_auto(), "bot_login": BOT_ENV.is_file(), "job": job_state(), "files": files, "signal": signal_state(),
             "reports": [r for r in (swing_report_of(f["symbol"]) if f["symbol"] in SWING else report_of(f["symbol"]) for f in files) if r],
             "lots": load_config()["lot_sizes"]}

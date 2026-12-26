@@ -85,6 +85,14 @@
         <p id="closeMsg" class="message" role="status" aria-live="polite"></p>
       </div>
         <div class="card">
+          <div class="card-head"><h2>Daily paper signal</h2><span class="muted small">Paper only, not advice</span></div>
+          <p class="small note">Swing strategy on Nifty and Bank Nifty. It failed its past-data test, so follow it on paper only.</p>
+          <div id="signalNow"></div>
+          <div class="actions"><button type="button" id="sUpdate">Update signal</button></div>
+          <p id="signalMsg" class="message" role="status" aria-live="polite"></p>
+          <div id="signalPast"></div>
+        </div>
+        <div class="card">
           <div class="card-head"><h2>Strategy backtest</h2><span class="muted small">On past data, after charges</span></div>
           <form id="testForm" class="form" autocomplete="off">
             <label class="full">Data<select id="bSymbol"></select></label>
