@@ -197,7 +197,15 @@ class Dashboard(unittest.TestCase):
             self.assertEqual(self.call("POST", "/api/angel/fetch", good)[0], 409)  # no key yet
             for body in ({"key": "", "client": "A123456"}, {"key": "abcd1234", "client": "x"}, {"key": "a b;c", "client": "A123456"}):
                 self.assertEqual(self.call("POST", "/api/angel/save", body)[0], 400)
+            long = {"key": "abcd1234", "client": "a123456", "pin": "4821", "seed": "gezd gnbv gy3t qojq"}
+            for change in ({"pin": ""}, {"seed": ""}, {"seed": "730164"}, {"seed": "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed"}, {"seed": 5}):
+                code, _, reply = self.call("POST", "/api/angel/save", dict(long, **change))
+                self.assertEqual(code, 400, change)
+                self.assertNotIn("4821", reply)
+            self.assertFalse(seen.exists())  # nothing reached the store
             (root / ".angel.local").write_text("{}")
+            self.assertEqual(self.call("POST", "/api/angel/save", long)[0], 200)
+            self.assertEqual(json.loads(seen.read_text()), {"key": "abcd1234", "client": "A123456", "pin": "4821", "seed": "GEZDGNBVGY3TQOJQ"})
             for change in ({"pin": "12"}, {"totp": "12345a"}, {"totp": 730164}, {"symbols": ""}, {"symbols": "A;B"}, {"months": 0}):
                 self.assertEqual(self.call("POST", "/api/angel/fetch", dict(good, **change))[0], 400, change)
             code, _, text = self.call("POST", "/api/angel/fetch", good)

@@ -34,8 +34,9 @@ For `--lots`, use lots for an index and number of shares for a stock.
 On this PC it has forms for all of it:
 
 - **New paper trade**: check a trade against the rules, open it, and close it.
-- **Angel One data**: save the SmartAPI key, then download candles with your PIN and TOTP. "Where do I find these?"
-  explains each one. The key is stored encrypted for your Windows account; a PIN and TOTP you type are never stored.
+- **Angel One data**: save your login (API key, client code, PIN and the long TOTP key), then download candles. "Where do I find these?"
+  explains each one. The login is stored encrypted for your Windows account. Leave PIN and TOTP key empty to type
+  the PIN and 6-digit code at each download instead; those are never stored.
   "Use signal bot login" copies the login from the signal bot's `.env` (key, client code, PIN and TOTP setup key),
   stored the same encrypted way, so later downloads need no typing.
 - **Strategy backtest**: test the strategy on the downloaded data. The price tick comes from Angel One's

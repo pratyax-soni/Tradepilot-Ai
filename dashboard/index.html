@@ -101,13 +101,15 @@
           <form id="keyForm" class="form" autocomplete="off" novalidate>
             <label>API key<input id="aKey" type="password" maxlength="64" autocomplete="new-password" spellcheck="false"></label>
             <label>Client code<input id="aClient" maxlength="20" placeholder="A123456" autocapitalize="characters" spellcheck="false"></label>
-            <div class="full actions"><button type="submit" id="aSave">Save key</button><button type="button" id="aCancel" class="ghost" hidden>Cancel</button></div>
+            <label>PIN<input id="aSavePin" type="password" maxlength="6" inputmode="numeric" autocomplete="new-password"></label>
+            <label>TOTP key (long)<input id="aSeed" type="password" maxlength="200" autocomplete="new-password" spellcheck="false"></label>
+            <div class="full actions"><button type="submit" id="aSave">Save login</button><button type="button" id="aCancel" class="ghost" hidden>Cancel</button></div>
           </form>
           <form id="fetchForm" class="form" autocomplete="off" novalidate hidden>
             <label class="full">Stocks<input id="aSymbols" value="RELIANCE,HDFCBANK,ICICIBANK" maxlength="220" spellcheck="false"></label>
             <label>Months<input id="aMonths" type="number" min="1" max="60" step="1" value="26" inputmode="numeric"></label>
             <label id="aPinBox">PIN<input id="aPin" type="password" maxlength="6" inputmode="numeric" autocomplete="new-password"></label>
-            <label id="aTotpBox">TOTP (6 digits)<input id="aTotp" type="password" maxlength="6" inputmode="numeric" autocomplete="one-time-code"></label>
+            <label id="aTotpBox">TOTP code (6 digits)<input id="aTotp" type="password" maxlength="200" inputmode="numeric" autocomplete="one-time-code"></label>
             <div class="full actions"><button type="submit" id="aFetch">Download data</button><button type="button" id="aChange" class="ghost">Change login</button></div>
           </form>
           <p id="angelMsg" class="message" role="status" aria-live="polite"></p>
@@ -117,9 +119,9 @@
               <dt>API key</dt><dd>Sign in at <a href="https://smartapi.angelone.in/" target="_blank" rel="noopener noreferrer">smartapi.angelone.in</a>, create an app, and copy the API key shown for it.</dd>
               <dt>Client code</dt><dd>Your Angel One login ID, in your profile in the Angel One app.</dd>
               <dt>PIN</dt><dd>The PIN you use to open the Angel One app.</dd>
-              <dt>TOTP</dt><dd>One time: open <a href="https://smartapi.angelone.in/enable-totp" target="_blank" rel="noopener noreferrer">enable TOTP</a> and scan its QR code with Google Authenticator. After that, type the 6 digits the app shows. They change every 30 seconds.</dd>
+              <dt>TOTP key</dt><dd>Open <a href="https://smartapi.angelone.in/enable-totp" target="_blank" rel="noopener noreferrer">enable TOTP</a>. It shows a QR code and a long key of letters and the digits 2 to 7. Paste that key here and the dashboard makes the 6-digit code itself. It is not the app's Secret Key.</dd>
             </dl>
-            <p class="muted small">The API key is saved on this PC, encrypted. A PIN and TOTP you type are used once and never saved. "Use signal bot login" copies the bot's key, PIN and TOTP setup key here, all encrypted, so you do not type them again.</p>
+            <p class="muted small">What you enter here is saved on this PC, encrypted for your Windows account. To keep the PIN and TOTP key off this PC, leave both empty: each download then asks for your PIN and the 6-digit code from Google Authenticator, and does not save them. "Use signal bot login" copies the bot's key, PIN and TOTP setup key here, all encrypted, so you do not type them again.</p>
           </details>
         </div>
       </div>

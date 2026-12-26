@@ -418,10 +418,11 @@ $("closeForm").addEventListener("submit", async (event) => {
   const result = await submit($("cBtn"), "/api/paper/close", { id: Number($("closeForm").dataset.id), exit: amount("cExit"), notes: value("cNotes") }, "closeMsg");
   if (result.ok) $("closeForm").reset();
 });
+function clearLogin() { for (const id of ["aKey", "aSavePin", "aSeed"]) $(id).value = ""; }
 $("keyForm").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const body = { key: value("aKey"), client: value("aClient") };
-  $("aKey").value = "";
+  const body = { key: value("aKey"), client: value("aClient"), pin: value("aSavePin"), seed: value("aSeed") };
+  clearLogin();
   const result = await submit($("aSave"), "/api/angel/save", body, "angelMsg");
   if (result.ok) { changingKey = false; $("aClient").value = ""; await refresh(); }
 });
@@ -430,7 +431,7 @@ $("aImport").addEventListener("click", async (event) => {
   if (result.ok) { changingKey = false; await refresh(); }
 });
 $("aChange").addEventListener("click", () => { changingKey = true; refresh(); });
-$("aCancel").addEventListener("click", () => { changingKey = false; $("aKey").value = ""; refresh(); });
+$("aCancel").addEventListener("click", () => { changingKey = false; clearLogin(); refresh(); });
 $("fetchForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   const body = { symbols: value("aSymbols"), months: amount("aMonths"), pin: value("aPin"), totp: value("aTotp") };

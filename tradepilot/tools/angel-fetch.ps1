@@ -8,7 +8,7 @@
 #
 # -FromDashboard is for the local dashboard (npt/desk.py), which sends what you typed as one JSON line on
 # standard input instead of prompts: "save" takes key and client, "fetch" takes pin and totp.
-# "save" may also take pin and seed (the TOTP setup key), which the owner can import from the signal bot. Both are
+# "save" may also take pin and seed (the TOTP setup key), typed in the dashboard or imported from the signal bot. Both are
 # then stored encrypted like the key, and a "fetch" without a pin uses them.
 param(
     [string]$Symbols = 'RELIANCE,HDFCBANK,ICICIBANK',

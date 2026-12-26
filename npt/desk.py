@@ -25,6 +25,8 @@ BOT_ENV = Path(os.environ.get("NPT_BOT_ENV") or ROOT.parent.parent / "claude bot
 SYMBOL_RE = re.compile(r"^[A-Z0-9&-]{1,20}$")
 CLIENT_RE = re.compile(r"^[A-Z0-9]{4,20}$")
 KEY_RE = re.compile(r"^[A-Za-z0-9_-]{4,64}$")
+PIN_RE = re.compile(r"^\d{4,6}$")
+SEED_RE = re.compile(r"^[A-Z2-7]{16,128}$")
 SEGMENTS = ("option", "intraday", "delivery")
 MAX_SYMBOLS = 10
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -216,6 +218,10 @@ def angel_auto():
         return False
 
 
+def clean_seed(value):
+    return re.sub(r"[\s=-]", "", value).upper() if isinstance(value, str) else ""
+
+
 def save_login(doc):
     done = subprocess.run(angel_script("save"), input=json.dumps(doc), capture_output=True, text=True,
                           encoding="utf-8", errors="replace", timeout=40, cwd=str(TRADEPILOT), env=child_env(), creationflags=NO_WINDOW)
@@ -233,9 +239,9 @@ def angel_import(_body):
         name, _, value = line.strip().partition("=")
         found[name.strip()] = value.strip().strip("\"'")
     doc = {"key": found.get("SMARTAPI_API_KEY", ""), "client": found.get("SMARTAPI_CLIENT_CODE", "").upper(),
-           "pin": found.get("SMARTAPI_PIN", ""), "seed": re.sub(r"[\s=-]", "", found.get("SMARTAPI_TOTP_SECRET", "")).upper()}
-    rules = (("key", KEY_RE, "API key"), ("client", CLIENT_RE, "client code"), ("pin", re.compile(r"^\d{4,6}$"), "PIN"),
-             ("seed", re.compile(r"^[A-Z2-7]{16,}$"), "TOTP setup key"))
+           "pin": found.get("SMARTAPI_PIN", ""), "seed": clean_seed(found.get("SMARTAPI_TOTP_SECRET", ""))}
+    rules = (("key", KEY_RE, "API key"), ("client", CLIENT_RE, "client code"), ("pin", PIN_RE, "PIN"),
+             ("seed", SEED_RE, "TOTP setup key"))
     wrong = [label for name, rule, label in rules if not rule.match(doc[name])]
     if wrong:
         return bad("The signal bot has no usable %s. Nothing was saved." % ", ".join(wrong), 409)
@@ -252,7 +258,19 @@ def angel_save(body):
         return bad("That does not look like a SmartAPI key. Nothing was saved.")
     if not CLIENT_RE.match(client):
         return bad("That does not look like an Angel One client code. Nothing was saved.")
-    if not save_login({"key": key, "client": client}):
+    doc = {"key": key, "client": client}
+    pin, seed = body.get("pin"), clean_seed(body.get("seed"))
+    pin = pin.strip() if isinstance(pin, str) else ""
+    if pin or seed:
+        if not PIN_RE.match(pin):
+            return bad("Enter your 4 to 6 digit Angel One PIN together with the TOTP key. Nothing was saved.")
+        if re.fullmatch(r"\d{6}", seed):
+            return bad("That is the 6-digit code. This box needs the long TOTP key. Nothing was saved.")
+        if not SEED_RE.match(seed):
+            return bad("That is not a TOTP key: it has only letters and the digits 2 to 7. "
+                       "Check that you did not copy the app's Secret Key. Nothing was saved.")
+        doc.update(pin=pin, seed=seed)
+    if not save_login(doc):
         return bad("The key could not be saved on this PC.", 500)
     return 200, {"ok": True, "message": "Saved, encrypted for your Windows account."}
 
@@ -267,7 +285,7 @@ def angel_fetch(body):
     elif not isinstance(pin, str) or not re.fullmatch(r"\d{4,6}", pin):
         return bad("The PIN is the 4 to 6 digit number you use to log in to Angel One.")
     if not auto and (not isinstance(totp, str) or not re.fullmatch(r"\d{6}", totp)):
-        return bad("The TOTP is the 6-digit code showing in your authenticator app now.")
+        return bad("This box needs the 6-digit code. To use the long TOTP key, press Change login and enter it there.")
     try:
         months = whole(body, "months", "Months", 60)
         symbols = list(dict.fromkeys(symbol_of(s) for s in names.split(",") if s.strip())) if isinstance(names, str) else []
