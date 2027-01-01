@@ -3,12 +3,14 @@
  *   npm run intraday               build period only
  *   npm run intraday -- --noise    the Noise Area strategy instead (research/noise-area-rules.md)
  *   npm run intraday -- --night    buying at 15:10, selling next morning (research/overnight-rules.md)
+ *   npm run intraday -- --blocks --all-years   order block retest (research/order-block-rules.md)
  *   add --all-years                2022 to 2026 in one run (research/all-years.md)
  *   npm run intraday -- --sealed   opens 2025 onward for the passing idea; refuses if none passes
  */
 import { readFileSync } from 'node:fs'
 import { parseCsvCandles } from '../data/candles'
 import { IDEAS, runIntraday, runNoiseArea, runOvernight, toSessions, volumeByBar, type Idea } from '../intraday'
+import { runOrderBlock } from '../orderblock'
 import { swingStats, type SwingTrade } from '../swing'
 
 const allYears = process.argv.includes('--all-years')
@@ -21,6 +23,11 @@ const MARKETS = [
 const read = (name: string) => parseCsvCandles(readFileSync(`data/${name}_5m.csv`, 'utf8'))
 const noise = process.argv.includes('--noise')
 const night = process.argv.includes('--night')
+const blocks = process.argv.includes('--blocks')
+if (blocks && !allYears) {
+  console.error('NOT RUN. Use --blocks together with --all-years.')
+  process.exit(1)
+}
 const all = MARKETS.map((m) => ({ ...m, volume: noise ? volumeByBar(read(m.etf)) : new Map<string, number>(), sessions: toSessions(read(m.market)) }))
 for (const m of all) {
   const from = m.sessions[0]?.date ?? 'none', to = m.sessions[m.sessions.length - 1]?.date ?? 'none'
@@ -51,13 +58,14 @@ function fails(trades: readonly SwingTrade[], min: { n: number; t: number; pf: n
   ]
 }
 
-const run = (idea: Idea | 'NOISE_AREA' | 'NIGHT_ALL' | 'NIGHT_UP', m: (typeof all)[number], tradeFrom?: string) => {
+const run = (idea: Idea | 'NOISE_AREA' | 'NIGHT_ALL' | 'NIGHT_UP' | 'OB_DAY' | 'OB_HOLD', m: (typeof all)[number], tradeFrom?: string) => {
   const sessions = tradeFrom ? m.sessions : m.sessions.filter((s) => s.date < SEAL)
   const market = { ...m, ...(tradeFrom ? { tradeFrom } : {}) }
+  if (idea === 'OB_DAY' || idea === 'OB_HOLD') return runOrderBlock(sessions, idea === 'OB_DAY' ? 1 : 5, market)
   if (idea === 'NIGHT_ALL' || idea === 'NIGHT_UP') return runOvernight(sessions, idea === 'NIGHT_UP', market)
   return idea === 'NOISE_AREA' ? runNoiseArea(sessions, m.volume, market) : runIntraday(sessions, idea, market)
 }
-const runs = (night ? (['NIGHT_ALL', 'NIGHT_UP'] as const) : noise ? (['NOISE_AREA'] as const) : IDEAS).map((idea) => {
+const runs = (blocks ? (['OB_DAY', 'OB_HOLD'] as const) : night ? (['NIGHT_ALL', 'NIGHT_UP'] as const) : noise ? (['NOISE_AREA'] as const) : IDEAS).map((idea) => {
   const trades = all.flatMap((m) => run(idea, m))
   const bad = fails(trades, { n: 100, t: night || allYears ? 2.8 : 2.4, pf: 1.2 }, ['NIFTY', 'BANKNIFTY', ...YEARS])
   console.log(`${idea}: ${bad.length ? `FAIL (${bad.join('; ')})` : 'PASS'}`)
