@@ -1,4 +1,4 @@
-/** Order block retest on index bars (research/order-block-rules.md). Paper research only. */
+/** Order block retest (research/order-block-rules.md, order-block-stocks-rules.md). Paper research only. */
 import type { DaySession } from './intraday'
 import { INDEX_COST_PCT, optionEstimate, realisedVol, type SwingTrade } from './swing'
 import { hhmm } from './time'
@@ -28,7 +28,7 @@ function confirmed(bars: readonly Bar[], sign: number): number | null {
 }
 
 /** `holdDays` counts the entry session, so 1 means out the same day. */
-export function runOrderBlock(sessions: readonly DaySession[], holdDays: number, m: { market: string; lot: number; strikeStep: number }): SwingTrade[] {
+export function runOrderBlock(sessions: readonly DaySession[], holdDays: number, m: { market: string; lot: number; strikeStep: number; daysLeft?: number }): SwingTrade[] {
   const trades: SwingTrade[] = []
   const bars: Bar[] = []
   const swing = new Map<number, number>()
@@ -40,7 +40,7 @@ export function runOrderBlock(sessions: readonly DaySession[], holdDays: number,
     const direction = p.sign > 0 ? 'LONG' : 'SHORT'
     const calendarDays = (Date.parse(to) - Date.parse(from)) / 86_400_000 + (at - p.at) / 375
     const sigma = 1.2 * realisedVol(sessions.slice(p.day - VOL_DAYS - 1, p.day).map((s) => s.close))
-    const option = optionEstimate({ direction, entry: p.entry, exit, calendarDays, sigma, lot: m.lot, strikeStep: m.strikeStep, daysLeft: holdDays === 1 ? 4 : 30 })
+    const option = optionEstimate({ direction, entry: p.entry, exit, calendarDays, sigma, lot: m.lot, strikeStep: m.strikeStep, daysLeft: holdDays === 1 ? (m.daysLeft ?? 4) : 30 })
     trades.push({
       market: m.market, direction, entryDate: from, exitDate: to, heldDays: day - p.day, entry: p.entry, exit, reason,
       netPct: (p.sign * (exit - p.entry) * 100) / p.entry - INDEX_COST_PCT, optionPremium: option.premium, optionNet: option.net,
